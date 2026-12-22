@@ -1,6 +1,4 @@
-// ==========================================================================
-// SHARED HEADER
-// ==========================================================================
+/* ==================== fx_shared_header.js ==================== */
 /* ============================================================================
  * 《再见绘梨》私人放映厅 II — 核心 WebGL2 + Canvas 2D 奇幻引擎共享底座与调度器
  * 双重加载防跨域机制：
@@ -407,9 +405,8 @@ void main() {
   };
 })();
 
-// ==========================================================================
-// ENGINE 1: torn-carousel (Codex gpt-6.3-astra)
-// ==========================================================================
+
+/* ==================== engine1_torn_carousel.js ==================== */
 (() => {
   'use strict';
   const S = window.EriFXShared;
@@ -699,9 +696,7 @@ void main() {
   window.__ERI_ENGINE_TORN_CAROUSEL__ = createTornCarouselEngine;
 })();
 
-// ==========================================================================
-// ENGINE 2: starry-waterfall (Day Rapids -> Starry Waterfall Swipe)
-// ==========================================================================
+/* ==================== engine2_starry_waterfall.js ==================== */
 (() => {
   'use strict';
   const S = window.EriFXShared;
@@ -1086,9 +1081,8 @@ void main() {
   window.__ERI_ENGINE_RAIN_WIPE__ = createStarryWaterfallEngine;
 })();
 
-// ==========================================================================
-// ENGINE 3: cinema-loupe-burn (Codex gpt-6.3-astra)
-// ==========================================================================
+
+/* ==================== engine3_cinema_burn.js ==================== */
 (() => {
   'use strict';
   const S = window.EriFXShared;
@@ -1396,955 +1390,753 @@ void main() {
   window.__ERI_ENGINE_CINEMA_BURN__ = createCinemaLoupeBurnEngine;
 })();
 
-// ==========================================================================
-// ENGINE 4: collage-stage (FBM WebGL2 + 10 Scene FX)
-// ==========================================================================
+/* ==================== engine4_collage_stage_v3.js ==================== */
 (() => {
   'use strict';
+
   const S = window.EriFXShared;
-  const { clamp, lerp, smoothstep, fbm1 } = S;
   const TAU = Math.PI * 2;
+  const { sin, cos, exp, hypot, abs, min, max } = Math;
+  const { clamp, lerp, smoothstep } = S;
+  const fract = x => x - Math.floor(x);
+  const rand = i => fract(sin(i * 127.1 + 311.7) * 43758.5453);
+  const pulse = x => 0.5 + 0.5 * sin(x);
+  const envelope = x => sin(Math.PI * clamp(x, 0, 1));
 
   const FRAG = `#version 300 es
-  precision highp float;
-  uniform sampler2D uRawTex, uArtTex;
-  uniform vec2 uSize, uLens;
-  uniform float uRawAsp, uArtAsp, uTear, uTime, uMode, uRadius;
-  out vec4 fragColor;
-  ${S.GLSL_NOISE}
-  float seamX(float y) {
-    float n = fbm(vec2(y * 5.0, 11.4)) - 0.5;
-    n += 0.30 * (fbm(vec2(y * 28.0, 3.9)) - 0.5);
-    n += 0.10 * (fbm(vec2(y * 140.0, 29.1)) - 0.5);
-    return mix(-0.18, 1.18, uTear) + 0.22 * (y - 0.5) + 0.08 * n;
-  }
-  void main() {
-    vec2 uv = vec2(gl_FragCoord.x / uSize.x, 1.0 - gl_FragCoord.y / uSize.y);
-    float cAsp = uSize.x / max(1.0, uSize.y);
-    vec3 raw = texture(uRawTex, coverUV(uv, cAsp, uRawAsp)).rgb;
-    vec3 art = texture(uArtTex, coverUV(uv, cAsp, uArtAsp)).rgb;
-    if (uMode > 1.5) {
-      // Lightbox mode: warm backlit art + draggable circular 35mm optical lens showing raw
-      vec2 sc = uSize / min(uSize.x, uSize.y);
-      float r = length((uv - uLens) * sc) / max(0.05, uRadius);
-      float bevel = smoothstep(0.74, 1.0, r);
-      vec2 split = (uv - uLens) * (0.0014 + 0.014 * bevel * bevel);
-      vec3 rLens = vec3(
-        texture(uRawTex, coverUV(uv + split, cAsp, uRawAsp)).r,
-        raw.g,
-        texture(uRawTex, coverUV(uv - split, cAsp, uRawAsp)).b
-      );
-      float backGlow = 1.04 - 0.14 * length(uv - 0.5);
-      vec3 artLit = art * vec3(1.03, 1.01, 0.97) * backGlow;
-      float m = 1.0 - smoothstep(0.98, 1.005, r);
-      vec3 col = mix(artLit, rLens * vec3(1.04, 1.02, 0.99), m);
-      col += vec3(1.0, 0.90, 0.70) * exp(-pow((r - 0.99) * 32.0, 2.0)) * 0.42;
-      fragColor = vec4(col, 1.0);
-      return;
+    precision highp float;
+    uniform sampler2D uRaw, uArt;
+    uniform vec2 uSize;
+    uniform float uRawAsp, uArtAsp, uTear, uDpr;
+    out vec4 color;
+    ${S.GLSL_NOISE}
+
+    float edge(float y) {
+      float grain = fbm(vec2(y * 19.0, 8.7)) - 0.5;
+      float fiber = vnoise(vec2(y * 173.0, 3.1)) - 0.5;
+      return mix(-0.24, 1.24, uTear) + (0.5 - y) * 0.29
+           + grain * 0.052 + fiber * 0.009;
     }
-    // Tear mode (uMode < 0.5): diagonal FBM cotton paper tear (art revealed left, raw sheet right)
-    float px = max(1.0, min(uSize.x, uSize.y) / 840.0);
-    float d = (uv.x - seamX(uv.y)) * uSize.x / px;
-    float grain = hash21(floor(gl_FragCoord.xy) + floor(uTime * 16.0)) - 0.5;
-    float pulp = fbm(vec2(d * 0.22, uv.y * uSize.y / px * 0.58));
-    float fiber = hash21(floor(vec2(d * 0.65, uv.y * uSize.y / px * 1.4)));
-    float edge = d + 1.7 * (pulp - 0.5) + 0.8 * (fiber - 0.5);
-    float curl = exp(-abs(d - 4.8) * 0.10);
-    vec3 rawT = mix(raw, vec3(dot(raw, vec3(0.299, 0.587, 0.114))), 0.08);
-    rawT = rawT * vec3(0.97, 0.985, 1.01) + grain * 0.025;
-    float sd = (uv.x - seamX(uv.y - 6.0 * px / uSize.y)) * uSize.x / px + 5.5;
-    float shade = 0.26 * exp(-abs(sd) * 0.058) + 0.15 * exp(-abs(d) * 0.19);
-    vec3 artS = art * (1.0 - shade);
-    vec3 cotton = vec3(0.957, 0.933, 0.882) * (0.94 + 0.09 * pulp + 0.05 * fiber);
-    vec3 col = mix(artS, cotton * vec3(0.80, 0.76, 0.71), smoothstep(-7.2, -6.0, edge));
-    col = mix(col, cotton, smoothstep(-4.6, -3.3, edge + 1.5 * (fiber - 0.5)));
-    col = mix(col, rawT, smoothstep(2.6, 4.1, edge + 1.9 * (pulp - 0.5)));
-    col += vec3(1.0, 0.96, 0.88) * (0.17 * exp(-pow(abs(d - 3.6) * 0.48, 2.0)) + 0.05 * curl);
-    fragColor = vec4(col, 1.0);
-  }`;
+
+    void main() {
+      vec2 uv = vec2(gl_FragCoord.x / uSize.x, 1.0 - gl_FragCoord.y / uSize.y);
+      vec3 raw = texture(uRaw, coverUV(uv, uSize.x / uSize.y, uRawAsp)).rgb;
+      if (uTear <= 0.0) { color = vec4(raw, 1.0); return; }
+      vec3 art = texture(uArt, coverUV(uv, uSize.x / uSize.y, uArtAsp)).rgb;
+      if (uTear >= 1.0) { color = vec4(art, 1.0); return; }
+      float d = (uv.x - edge(uv.y)) * uSize.x / uDpr;
+      float fiber = hash21(floor(gl_FragCoord.xy / uDpr));
+      float aa = max(0.55, fwidth(d) * 0.55);
+      float shadow = exp(-abs(d - 3.0) / 6.5) * 0.21;
+      vec3 base = mix(art, raw * (1.0 - shadow), smoothstep(-aa, aa, d));
+      float outer = 1.0 - smoothstep(2.2, 3.4, abs(d + 0.5) + fiber);
+      float inner = 1.0 - smoothstep(0.5, 1.4, abs(d + 1.8));
+      vec3 paper = vec3(1.0, 0.986, 0.952) * (0.94 + fiber * 0.06);
+      base = mix(base, paper, outer * 0.88);
+      color = vec4(mix(base, vec3(1.0, 0.998, 0.981), inner * 0.92), 1.0);
+    }`;
 
   function createCollageStageEngine({ container, scene, media, onTelemetry, onAction }) {
     const stage = S.createStagePair(container);
     const { glCanvas, fxCanvas } = stage;
-    const fx = fxCanvas.getContext('2d');
-    const preset = (scene && (scene.fxPreset || scene.id)) || 'DEFAULT';
+    const ctx = fxCanvas.getContext('2d');
+    const layer = document.createElement('canvas');
+    const c = layer.getContext('2d');
+    const preset = scene.fxPreset || scene.id;
+    const raw = media.raw || media.rawImg || media.rawImage;
+    const art = media.art || media.artImg || media.artImage;
+    const aspect = img => (img.naturalWidth || img.width) / (img.naturalHeight || img.height);
+    const gold = '#ffda91', ivory = '#fff6e2', amber = '#ffac58';
+    let w = 1, h = 1, dpr = 1, time = 0, tear = 0.0, tearTarget = 0.0;
+    let energy = 0, brush = 0, px = 0.5, py = 0.5, drag = null, telTimer = 0;
+    let quad = null, renderBackend = 'canvas2d', dead = false;
 
-    let gpu = null;
-    let base2d = null;
-    let altRaw = false;
-    let dead = false;
-    let w = 1, h = 1, dpr = 1, time = 0;
-    let viewMode = 'tear'; // 'tear' | 'split' | 'lightbox'
-    let tear = 0.0, tearTarget = 0.0;
-    let lens = { x: 0.52, y: 0.48 };
-    let gravityAngle = 15, gravityTarget = 15;
-    let panelStep = 4;
-    let energy = 0.28, burstImpulse = 0;
-    let reportTimer = 0;
-    let seed = 1314;
-    const rnd = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+    function fallback() {
+      if (quad) quad.destroy();
+      quad = null;
+      renderBackend = 'canvas2d';
+      stage.enableProceduralGlow(true);
+    }
 
-    const activeRaw = () => (altRaw && media.rawAltOk && media.rawAltImg ? media.rawAltImg : media.rawImg);
-    const activeRawOk = () => (altRaw && media.rawAltOk ? true : media.rawOk);
-    const imgAsp = (img) => (img && img.naturalWidth && img.naturalHeight ? img.naturalWidth / img.naturalHeight : 1);
+    if (location.protocol !== 'file:' && media.canUseWebGLTextures && media.rawOk && media.artOk) {
+      try {
+        quad = S.initQuadGL(glCanvas, FRAG);
+        if (!quad || !raw || !art) throw new Error();
+        const { gl, prog, u } = quad;
+        gl.useProgram(prog);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+        if (quad.uploadTex(raw, 0) === false || quad.uploadTex(art, 1) === false) throw new Error();
+        if (gl.getError() !== gl.NO_ERROR) throw new Error();
+        gl.uniform1i(u('uRaw'), 0);
+        gl.uniform1i(u('uArt'), 1);
+        gl.uniform1f(u('uRawAsp'), aspect(raw));
+        gl.uniform1f(u('uArtAsp'), aspect(art));
+        renderBackend = 'webgl2';
+      } catch (_) { fallback(); }
+    } else fallback();
 
-    function initBaseBackend() {
-      if (location.protocol !== 'file:' && media.canUseWebGLTextures && media.rawOk && media.artOk) {
-        try {
-          gpu = S.initQuadGL(glCanvas, FRAG);
-          if (!gpu || !gpu.uploadTex(activeRaw(), 0) || !gpu.uploadTex(media.artImg, 1)) {
-            throw new Error('tex failed');
-          }
-        } catch (_e) {
-          if (gpu) gpu.destroy();
-          gpu = null;
+    function resize(width, height, ratio = 1) {
+      w = max(1, width);
+      h = max(1, height);
+      dpr = max(0.5, ratio);
+      for (const canvas of [glCanvas, fxCanvas, layer]) {
+        canvas.width = Math.round(w * dpr);
+        canvas.height = Math.round(h * dpr);
+        if (canvas !== layer) {
+          canvas.style.width = `${w}px`;
+          canvas.style.height = `${h}px`;
         }
       }
-      if (!gpu) {
-        base2d = glCanvas.getContext('2d');
-        stage.enableProceduralGlow(true);
-      }
-    }
-    initBaseBackend();
-
-    // -----------------------------------------------------------------------
-    // 10 幕专属代码绘景粒子与物理状态池
-    // -----------------------------------------------------------------------
-    const fxState = initPresetState(preset, rnd);
-
-    function initPresetState(id, r) {
-      if (id === 'S01B') {
-        return {
-          sparks: Array.from({ length: 42 }, () => ({
-            x: 0.15 + r() * 0.7, y: 0.78 + r() * 0.18,
-            vx: (r() - 0.5) * 0.18, vy: -0.04 - r() * 0.14,
-            s: 1.4 + r() * 2.6, ph: r() * TAU, ink: r() < 0.45,
-          })),
-        };
-      }
-      if (id === 'S03') {
-        // 彩云湖暮色听海：碎金水平海面波纹 + 缓缓飘过的轻海雾 + 暖金微光
-        return {
-          glints: Array.from({ length: 58 }, () => ({
-            x: 0.04 + r() * 0.92,
-            y: 0.50 + Math.pow(r(), 1.35) * 0.44,
-            w: 0.025 + r() * 0.075,
-            ph: r() * TAU,
-            spd: 0.8 + r() * 1.6,
-            warm: r() > 0.25,
-          })),
-          mists: Array.from({ length: 12 }, () => ({
-            x: r(),
-            y: 0.36 + r() * 0.48,
-            rw: 0.16 + r() * 0.26,
-            rh: 0.045 + r() * 0.065,
-            vx: 0.008 + r() * 0.014,
-            ph: r() * TAU,
-          })),
-          motes: Array.from({ length: 24 }, () => ({
-            x: r(),
-            y: 0.14 + r() * 0.72,
-            vx: 0.005 + r() * 0.01,
-            vy: -0.004 - r() * 0.009,
-            s: 1.0 + r() * 1.9,
-            ph: r() * TAU,
-          })),
-        };
-      }
-      if (id === 'S05') {
-        // 对称平行时空：沿对角线玻璃折射对称轴两侧对称缓飘的极微尘埃光点（彻底去除纸飞机贴纸）
-        return {
-          pairs: Array.from({ length: 24 }, () => {
-            const t = 0.08 + r() * 0.84; // 沿对角线位置
-            const off = 0.03 + Math.pow(r(), 1.3) * 0.28; // 距对称轴的对称偏移
-            return {
-              t,
-              off,
-              vt: (r() - 0.5) * 0.014,
-              drift: (r() - 0.5) * 0.008,
-              s: 0.9 + r() * 1.15,
-              ph: r() * TAU,
-            };
-          }),
-        };
-      }
-      if (id === 'S06') {
-        return {
-          cranes: Array.from({ length: 32 }, () => ({
-            x: 0.5 + (r() - 0.5) * 0.22, y: 0.55 + (r() - 0.5) * 0.2,
-            vx: (r() - 0.5) * 0.16, vy: -0.05 - r() * 0.12,
-            rx: r() * TAU, ry: r() * TAU, rz: r() * TAU,
-            vr: (r() - 0.5) * 2.2, flap: r() * TAU, s: 7 + r() * 9,
-          })),
-          graphite: Array.from({ length: 48 }, () => ({
-            x: r(), y: r(), vy: -0.015 - r() * 0.03, s: 0.8 + r() * 1.8, ph: r() * TAU,
-          })),
-        };
-      }
-      if (id === 'S07') {
-        const wins = [];
-        for (let tier = 0; tier < 3; tier++) {
-          for (let i = 0; i < 8; i++) {
-            wins.push({
-              tier, // 0=2024(top), 1=2025(mid), 2=2026(low)
-              x: 0.10 + (i / 7.5) * 0.8 + (r() - 0.5) * 0.04,
-              y: 0.12 + tier * 0.18 + (r() - 0.5) * 0.04,
-              w: 0.022 + r() * 0.022, h: 0.032 + r() * 0.024, ph: r() * TAU,
-            });
-          }
-        }
-        const ribbons = Array.from({ length: 5 }, (_, i) => ({
-          x0: 0.36 + i * 0.07, amp: 0.04 + r() * 0.05, spd: 0.24 + r() * 0.12, ph: i * 1.3,
-        }));
-        return { wins, ribbons };
-      }
-      if (id === 'S08A') {
-        return {
-          bokehs: Array.from({ length: 34 }, () => ({
-            x: r(), y: r(), spd: 0.35 + r() * 0.55, rad: 8 + r() * 26, ph: r() * TAU,
-          })),
-          lines: Array.from({ length: 36 }, () => ({
-            t: r(), off: r(), len: 0.12 + r() * 0.28, a: 0.15 + r() * 0.4,
-          })),
-          leaves: Array.from({ length: 18 }, () => ({
-            x: r(), y: r(), spd: 0.25 + r() * 0.35, rot: r() * TAU, s: 3 + r() * 4,
-          })),
-        };
-      }
-      if (id === 'S08B') {
-        return {
-          petals: Array.from({ length: 54 }, () => ({
-            x: r(), y: r(), vx: 0.04 + r() * 0.09, vy: 0.04 + r() * 0.08,
-            rot: r() * TAU, vr: (r() - 0.5) * 3.2, tilt: r() * TAU, s: 4 + r() * 5.5,
-          })),
-          steam: Array.from({ length: 10 }, () => ({
-            x: 0.2 + r() * 0.6, y: 0.3 + r() * 0.4, r: 22 + r() * 38, ph: r() * TAU,
-          })),
-        };
-      }
-      if (id === 'S08C') {
-        return {
-          lanterns: Array.from({ length: 26 }, () => ({
-            x: 0.08 + r() * 0.84, y: r() * 0.72,
-            vy: 0.018 + r() * 0.032, depth: 0.35 + r() * 0.85, ph: r() * TAU,
-          })),
-          sparks: Array.from({ length: 42 }, () => ({
-            x: 0.25 + r() * 0.65, y: 0.55 + r() * 0.45,
-            vy: 0.05 + r() * 0.12, ph: r() * TAU, s: 1.2 + r() * 2.2,
-          })),
-        };
-      }
-      if (id === 'S09') {
-        return {
-          threads: [0.34, 0.50, 0.64].map((y, idx) => ({
-            y, amp: 0, targetAmp: 0, phase: idx * 2.1, width: idx === 1 ? 2.1 : 1.25,
-          })),
-          motes: Array.from({ length: 42 }, () => ({
-            x: r(), y: r(), vx: 0.014 + r() * 0.018, vy: 0.01 + r() * 0.015, s: 1.1 + r() * 2.2, ph: r() * TAU,
-          })),
-        };
-      }
-      if (id === 'S10') {
-        return {
-          dust: Array.from({ length: 38 }, () => ({
-            x: r(), y: r(), vx: 0.004 + r() * 0.010, vy: -0.005 - r() * 0.012, s: 0.85 + r() * 1.65, ph: r() * TAU,
-          })),
-        };
-      }
-      return {
-        dust: Array.from({ length: 34 }, () => ({
-          x: r(), y: r(), vy: -0.014 - r() * 0.02, s: 1.2 + r() * 2.2, ph: r() * TAU,
-        })),
-      };
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      c.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
 
-    // -----------------------------------------------------------------------
-    // 指针与陀螺仪交互
-    // -----------------------------------------------------------------------
-    let ptrId = null;
-    let ptrStart = null;
-    let ptrMoved = 0;
-
-    function normPt(e) {
-      const b = fxCanvas.getBoundingClientRect();
-      return {
-        x: clamp((e.clientX - b.left) / Math.max(1, b.width), 0, 1),
-        y: clamp((e.clientY - b.top) / Math.max(1, b.height), 0, 1),
-      };
+    function photo(img, ok, tag) {
+      if (ok && img) S.drawCover(ctx, img, w, h);
+      else S.drawPlaceholder(ctx, w, h, scene, tag);
     }
 
-    function onDown(e) {
-      if (ptrId !== null || e.button !== 0) return;
-      ptrId = e.pointerId;
-      fxCanvas.setPointerCapture(ptrId);
-      const p = normPt(e);
-      ptrStart = p;
-      ptrMoved = 0;
-      if (viewMode === 'lightbox') {
-        lens.x = p.x; lens.y = p.y;
-      } else if (viewMode === 'tear') {
-        tearTarget = clamp(p.x - 0.16 * (p.y - 0.5), 0, 1);
-      }
-      if (preset === 'S09' && fxState.threads) {
-        fxState.threads.forEach((th) => {
-          if (Math.abs(p.y - th.y) < 0.18) th.amp = Math.min(28, th.amp + 18);
-        });
-      }
-      energy = Math.min(1.1, energy + 0.35);
-    }
-
-    function onMove(e) {
-      const p = normPt(e);
-      if (ptrId === e.pointerId) {
-        if (ptrStart) {
-          ptrMoved = Math.max(ptrMoved, Math.hypot((p.x - ptrStart.x) * w, (p.y - ptrStart.y) * h));
-        }
-        if (viewMode === 'lightbox') {
-          lens.x = p.x; lens.y = p.y;
-        } else if (viewMode === 'tear') {
-          tearTarget = clamp(p.x - 0.16 * (p.y - 0.5), 0, 1);
-        } else if (viewMode === 'split' && preset === 'S05') {
-          gravityTarget = ((Math.atan2(p.y - 0.5, p.x - 0.5) * 180) / Math.PI + 360) % 360;
-        }
-        if (preset === 'S09' && fxState.threads) {
-          fxState.threads.forEach((th) => {
-            if (Math.abs(p.y - th.y) < 0.12) th.amp = Math.min(30, th.amp + 7);
-          });
-        }
-        energy = Math.min(1.0, energy + 0.12);
-      } else if (viewMode === 'lightbox' && e.pointerType === 'mouse') {
-        lens.x = lerp(lens.x, p.x, 0.35);
-        lens.y = lerp(lens.y, p.y, 0.35);
-      }
-    }
-
-    function onUp(e) {
-      if (e.pointerId !== ptrId) return;
-      const p = normPt(e);
-      ptrId = null;
-      if (ptrMoved < 9) {
-        if (tear < 0.25) {
-          tearTarget = 1.0;
-        } else if (preset === 'S01B') {
-          panelStep = (panelStep % 4) + 1;
-          burstImpulse = 1;
-        } else {
-          trigger('burst');
-        }
-      }
-    }
-
-    const evs = { pointerdown: onDown, pointermove: onMove, pointerup: onUp, pointercancel: onUp, lostpointercapture: onUp };
-    fxCanvas.style.touchAction = 'none';
-    for (const [k, fn] of Object.entries(evs)) fxCanvas.addEventListener(k, fn);
-
-    // S05 真机陀螺仪实时重力绑定（无弹窗阻塞）
-    let orientHandler = null;
-    if (preset === 'S05' && window.DeviceOrientationEvent && typeof window.DeviceOrientationEvent.requestPermission !== 'function') {
-      orientHandler = (ev) => {
-        if (typeof ev.gamma === 'number' && typeof ev.beta === 'number') {
-          const ang = (Math.atan2(ev.beta - 35, ev.gamma) * 180) / Math.PI;
-          if (Number.isFinite(ang)) gravityTarget = ((ang % 360) + 360) % 360;
-        }
-      };
-      window.addEventListener('deviceorientation', orientHandler, { passive: true });
-    }
-
-    // -----------------------------------------------------------------------
-    // 基底渲染（WebGL2 满血 Shader 或 file:// Canvas2D 无缝降级）
-    // -----------------------------------------------------------------------
-    function seamPx(yn) {
-      return w * (-0.18 + 1.36 * tear + 0.22 * (yn - 0.5) + 0.04 * fbm1(yn * 5, 11) + 0.013 * fbm1(yn * 28, 4));
-    }
-
-    function drawSplit2D(ctx) {
-      ctx.fillStyle = '#070709';
-      ctx.fillRect(0, 0, w, h);
-      const pad = 10, gap = 8;
-      const fw = (w - pad * 2 - gap) * 0.5;
-      const fh = h - pad * 2 - 22;
-      const drawHalf = (img, ok, x0, label) => {
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(x0, pad, fw, fh);
-        ctx.clip();
-        if (ok && img) {
-          const iw = img.naturalWidth, ih = img.naturalHeight;
-          const sc = Math.max(fw / iw, fh / ih);
-          ctx.drawImage(img, x0 + (fw - iw * sc) * 0.5, pad + (fh - ih * sc) * 0.5, iw * sc, ih * sc);
-        } else {
-          S.drawPlaceholder(ctx, fw, fh, scene, label);
-        }
-        ctx.restore();
-        ctx.strokeStyle = 'rgba(229, 193, 133, 0.34)';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(x0 + 0.5, pad + 0.5, fw - 1, fh - 1);
-        ctx.fillStyle = 'rgba(229, 193, 133, 0.85)';
-        ctx.font = '10px "JetBrains Mono", monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText(label, x0 + fw * 0.5, h - 9);
-      };
-      drawHalf(activeRaw(), activeRawOk(), pad, altRaw ? 'RAW B · 实拍' : 'RAW · 实拍原图');
-      drawHalf(media.artImg, media.artOk, pad + fw + gap, 'SOTA · 奇幻重绘');
-    }
-
-    function drawBase2D() {
-      const ctx = base2d || fx;
-      ctx.clearRect(0, 0, w, h);
-      if (viewMode === 'split') {
-        drawSplit2D(ctx);
-        return;
-      }
-      const drawImg = (ok, img, tag) => {
-        if (ok && img) S.drawCover(ctx, img, w, h);
-        else S.drawPlaceholder(ctx, w, h, scene, tag);
-      };
-      if (viewMode === 'lightbox') {
-        drawImg(media.artOk, media.artImg, 'FANTASY');
-        const lx = lens.x * w, ly = lens.y * h, lr = Math.min(w, h) * 0.22;
-        ctx.save();
-        ctx.beginPath(); ctx.arc(lx, ly, lr, 0, TAU); ctx.clip();
-        drawImg(activeRawOk(), activeRaw(), 'RAW');
-        ctx.restore();
-        ctx.save();
-        ctx.strokeStyle = 'rgba(255, 232, 186, 0.88)';
-        ctx.lineWidth = 2.2;
-        ctx.beginPath(); ctx.arc(lx, ly, lr, 0, TAU); ctx.stroke();
-        ctx.strokeStyle = 'rgba(255, 110, 90, 0.45)';
-        ctx.lineWidth = 1.2;
-        ctx.beginPath(); ctx.arc(lx, ly, lr - 2, -0.6, 1.4); ctx.stroke();
-        ctx.strokeStyle = 'rgba(110, 225, 255, 0.45)';
-        ctx.beginPath(); ctx.arc(lx, ly, lr - 2, 2.3, 4.3); ctx.stroke();
-        ctx.restore();
-        return;
-      }
-      // Tear mode 2D
-      drawImg(media.artOk, media.artImg, 'FANTASY');
-      const edge = new Path2D();
+    function paper() {
+      stage.renderProceduralGlow(time, energy * 0.12, px, py);
+      if (tear >= 1) return photo(art, media.artOk, 'art');
+      photo(raw, media.rawOk, 'raw');
+      if (tear <= 0) return;
+      const edge = new Path2D(), cut = new Path2D();
+      cut.moveTo(-8, -8);
       for (let i = 0; i < 64; i++) {
-        const yn = i / 63;
-        edge[i ? 'lineTo' : 'moveTo'](seamPx(yn), yn * h);
+        const y = i / 63;
+        const grain = (S.fbm1(y * 19, 83) - 0.5) * 0.044;
+        const x = w * (lerp(-0.24, 1.24, tear) + (0.5 - y) * 0.29 + grain);
+        const v = x + (rand(i + 71) - 0.5) * 3.6;
+        if (i) edge.lineTo(v, y * h);
+        else edge.moveTo(v, 0);
+        cut.lineTo(v, y * h);
       }
-      const sheet = new Path2D(edge);
-      sheet.lineTo(w * 1.45, h); sheet.lineTo(w * 1.45, 0); sheet.closePath();
+      cut.lineTo(-8, h + 8);
+      cut.closePath();
       ctx.save();
-      ctx.fillStyle = '#f4eee0';
-      ctx.shadowColor = 'rgba(16, 10, 6, 0.42)';
-      ctx.shadowBlur = 18 * dpr;
-      ctx.shadowOffsetX = -6 * dpr;
-      ctx.shadowOffsetY = 5 * dpr;
-      ctx.fill(sheet);
+      ctx.clip(cut);
+      photo(art, media.artOk, 'art');
       ctx.restore();
-
       ctx.save();
-      ctx.clip(sheet);
-      drawImg(activeRawOk(), activeRaw(), 'RAW');
-      ctx.fillStyle = 'rgba(130, 155, 185, 0.06)';
-      ctx.fillRect(0, 0, w, h);
-      ctx.restore();
-
-      ctx.save();
-      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-      ctx.strokeStyle = '#c8bca7'; ctx.lineWidth = 10; ctx.stroke(edge);
-      ctx.strokeStyle = '#f6f0e3'; ctx.lineWidth = 7; ctx.stroke(edge);
-      ctx.strokeStyle = '#fffdf6'; ctx.lineWidth = 2; ctx.stroke(edge);
+      ctx.lineJoin = 'round';
+      ctx.shadowColor = 'rgba(38,25,14,.32)';
+      ctx.shadowBlur = 10 * dpr;
+      ctx.shadowOffsetX = 3 * dpr;
+      ctx.strokeStyle = '#eee7d9';
+      ctx.lineWidth = 5.2;
+      ctx.stroke(edge);
+      ctx.shadowColor = 'transparent';
+      ctx.translate(-1.4, 0);
+      ctx.strokeStyle = '#fffdf7';
+      ctx.lineWidth = 2.1;
+      ctx.stroke(edge);
       ctx.restore();
     }
 
-    function drawBaseGL() {
-      const { gl, prog, u } = gpu;
-      gl.useProgram(prog);
-      gl.viewport(0, 0, glCanvas.width, glCanvas.height);
-      gl.uniform1i(u('uRawTex'), 0);
-      gl.uniform1i(u('uArtTex'), 1);
-      gl.uniform2f(u('uSize'), glCanvas.width, glCanvas.height);
-      gl.uniform2f(u('uLens'), lens.x, lens.y);
-      gl.uniform1f(u('uRawAsp'), imgAsp(activeRaw()));
-      gl.uniform1f(u('uArtAsp'), imgAsp(media.artImg));
-      gl.uniform1f(u('uTear'), tear);
-      gl.uniform1f(u('uTime'), time);
-      gl.uniform1f(u('uMode'), viewMode === 'lightbox' ? 2.0 : 0.0);
-      gl.uniform1f(u('uRadius'), 0.22);
-      gpu.draw();
-    }
-
-    // -----------------------------------------------------------------------
-    // 10 幕专属代码绘景氛围渲染
-    // -----------------------------------------------------------------------
-    function drawSceneAtmosphere() {
-      if (viewMode === 'split') return;
-      const revealAlpha = viewMode === 'lightbox' ? 0.85 : smoothstep(0.14, 0.72, tear);
-      if (revealAlpha <= 0.01) return;
-      const c = fx;
+    function glow(x, y, rx, ry, color, alpha, angle = 0) {
+      if (alpha <= 0 || rx <= 0 || ry <= 0) return;
       c.save();
-      c.globalAlpha = revealAlpha;
-
-      if (preset === 'S01B') {
-        const bandH = h / 4;
-        for (let i = 0; i < 4; i++) {
-          if (i >= panelStep) {
-            c.fillStyle = 'rgba(8, 8, 12, 0.56)';
-            c.fillRect(0, i * bandH, w, bandH);
-          } else if (i === panelStep - 1) {
-            c.strokeStyle = 'rgba(229, 193, 133, 0.65)';
-            c.lineWidth = 1.6;
-            c.strokeRect(10, i * bandH + 6, w - 20, bandH - 12);
-          }
-        }
-        if (panelStep === 4) {
-          c.globalCompositeOperation = 'lighter';
-          for (const p of fxState.sparks) {
-            const x = ((p.x + p.vx * time) % 1 + 1) % 1 * w;
-            const y = (0.72 + ((p.y + p.vy * time) % 0.28 + 0.28) % 0.28) * h;
-            const a = 0.4 + 0.5 * Math.sin(time * 4 + p.ph);
-            c.fillStyle = p.ink ? `rgba(255,244,214,${a})` : `rgba(229,193,133,${a})`;
-            c.beginPath(); c.arc(x, y, p.s, 0, TAU); c.fill();
-          }
-        }
-      } else if (preset === 'S03') {
-        // 彩云湖暮色听海：水平海面碎金微光 + 缓缓飘过的轻海雾
-        c.globalCompositeOperation = 'lighter';
-        for (const g of fxState.glints) {
-          const shimmer = Math.pow(0.5 + 0.5 * Math.sin(time * g.spd + g.ph), 2.2);
-          const a = revealAlpha * (0.12 + 0.42 * shimmer);
-          const gx = (g.x + Math.sin(time * 0.35 + g.ph) * 0.015) * w;
-          const gy = g.y * h;
-          const gw = g.w * w * (0.7 + 0.5 * shimmer);
-          const grad = c.createLinearGradient(gx - gw * 0.5, gy, gx + gw * 0.5, gy);
-          const rgb = g.warm ? '255, 224, 152' : '247, 184, 128';
-          grad.addColorStop(0, `rgba(${rgb}, 0)`);
-          grad.addColorStop(0.5, `rgba(${rgb}, ${a.toFixed(3)})`);
-          grad.addColorStop(1, `rgba(${rgb}, 0)`);
-          c.fillStyle = grad;
-          c.fillRect(gx - gw * 0.5, gy - 1.1, gw, 2.2);
-        }
-        c.globalCompositeOperation = 'source-over';
-        for (const m of fxState.mists) {
-          const mx = (((m.x + time * m.vx) % 1.35) - 0.18) * w;
-          const my = (m.y + Math.sin(time * 0.4 + m.ph) * 0.018) * h;
-          const rw = m.rw * w, rh = m.rh * h;
-          const mg = c.createRadialGradient(mx, my, 1, mx, my, rw);
-          const ma = revealAlpha * (0.065 + 0.035 * Math.sin(time * 0.6 + m.ph));
-          mg.addColorStop(0, `rgba(246, 226, 198, ${ma.toFixed(3)})`);
-          mg.addColorStop(1, 'rgba(246, 226, 198, 0)');
-          c.save();
-          c.translate(mx, my);
-          c.scale(1, rh / Math.max(1, rw));
-          c.fillStyle = mg;
-          c.beginPath();
-          c.arc(0, 0, rw, 0, TAU);
-          c.fill();
-          c.restore();
-        }
-        c.globalCompositeOperation = 'lighter';
-        for (const mt of fxState.motes) {
-          const x = ((mt.x + mt.vx * time) % 1 + 1) % 1 * w;
-          const y = ((mt.y + mt.vy * time) % 1 + 1) % 1 * h;
-          const a = revealAlpha * (0.20 + 0.35 * Math.sin(time * 2.2 + mt.ph));
-          c.fillStyle = `rgba(255, 232, 178, ${a.toFixed(3)})`;
-          c.beginPath(); c.arc(x, y, mt.s, 0, TAU); c.fill();
-        }
-      } else if (preset === 'S05') {
-        // 精准贴合新版纯实拍白柱主棱（118点拟合）：(0.0818, 0.0000) -> (0.9191, 1.0000) 玻璃折射对称微光轴 + 两侧镜像暖金/靛蓝微尘
-        c.globalCompositeOperation = 'lighter';
-        const x0 = w * 0.0818, y0 = 0.0, x1 = w * 0.9191, y1 = h * 1.0;
-        const dx = x1 - x0, dy = y1 - y0;
-        const breath = 0.65 + 0.35 * Math.sin(time * 0.9);
-        const ax = c.createLinearGradient(x0, y0, x1, y1);
-        ax.addColorStop(0, 'rgba(255, 226, 174, 0)');
-        ax.addColorStop(0.24, `rgba(255, 232, 188, ${(0.20 * revealAlpha * breath).toFixed(3)})`);
-        ax.addColorStop(0.50, `rgba(244, 248, 255, ${(0.34 * revealAlpha * breath).toFixed(3)})`);
-        ax.addColorStop(0.76, `rgba(176, 214, 255, ${(0.20 * revealAlpha * breath).toFixed(3)})`);
-        ax.addColorStop(1, 'rgba(176, 214, 255, 0)');
-
-        c.strokeStyle = ax;
-        c.lineWidth = 7.0;
-        c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke();
-
-        c.strokeStyle = `rgba(255, 250, 240, ${(0.40 * revealAlpha * breath).toFixed(3)})`;
-        c.lineWidth = 0.85;
-        c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke();
-
-        // 垂直对称法向：(-dy, +dx) 指向左下暖金黄昏（涵），(+dy, -dx) 指向右上靛蓝星夜（我）
-        const invLen = 1 / Math.hypot(dx, dy);
-        const nxDusk = -dy * invLen;
-        const nyDusk = dx * invLen;
-        for (const pt of fxState.pairs) {
-          const t = ((pt.t + time * pt.vt) % 0.86 + 0.86) % 0.86 + 0.07;
-          const bx = x0 + dx * t;
-          const by = y0 + dy * t;
-          const dist = (pt.off + Math.sin(time * 0.7 + pt.ph) * 0.015) * Math.min(w, h);
-          const tw = 0.35 + 0.65 * Math.sin(time * 1.9 + pt.ph) ** 2;
-          const a = revealAlpha * tw * 0.42;
-          // 左下方：暖金黄昏微尘
-          c.fillStyle = `rgba(255, 218, 152, ${a.toFixed(3)})`;
-          c.beginPath(); c.arc(bx + nxDusk * dist, by + nyDusk * dist, pt.s, 0, TAU); c.fill();
-          // 右上方：镜像对称靛蓝银星夜微尘
-          c.fillStyle = `rgba(176, 214, 255, ${a.toFixed(3)})`;
-          c.beginPath(); c.arc(bx - nxDusk * dist, by - nyDusk * dist, pt.s, 0, TAU); c.fill();
-        }
-      } else if (preset === 'S06') {
-        // 3D 旋转白纸鹤 + 铅笔尘埃
-        for (const g of fxState.graphite) {
-          const x = g.x * w, y = ((g.y + g.vy * time) % 1 + 1) % 1 * h;
-          c.fillStyle = `rgba(244, 230, 194, ${0.25 + 0.3 * Math.sin(time * 3 + g.ph)})`;
-          c.beginPath(); c.arc(x, y, g.s, 0, TAU); c.fill();
-        }
-        for (const cr of fxState.cranes) {
-          const flap = Math.sin(time * 5.2 + cr.flap) * 0.72;
-          const x = cr.x * w, y = cr.y * h, s = cr.s;
-          const cY = Math.cos(cr.ry), sY = Math.sin(cr.ry);
-          c.save();
-          c.translate(x, y);
-          c.rotate(Math.sin(cr.rz) * 0.55);
-          c.scale(Math.max(0.28, Math.abs(cY)), 1);
-          c.shadowColor = 'rgba(255, 212, 134, 0.55)';
-          c.shadowBlur = 7;
-          c.fillStyle = 'rgba(252, 249, 242, 0.92)';
-          c.strokeStyle = 'rgba(28, 25, 22, 0.78)';
-          c.lineWidth = 1.05;
-          // 身体与双翼
-          c.beginPath();
-          c.moveTo(s * 1.2, -s * 0.15);
-          c.lineTo(0, -s * (0.85 + flap * 0.45));
-          c.lineTo(-s * 1.05, 0);
-          c.lineTo(0, s * (0.7 + flap * 0.35));
-          c.closePath();
-          c.fill(); c.stroke();
-          c.beginPath();
-          c.moveTo(s * 0.55, -s * 0.05);
-          c.lineTo(-s * 0.85, sY * s * 0.25);
-          c.stroke();
-          c.restore();
-        }
-      } else if (preset === 'S07') {
-        // 华轩路 2024->2025->2026 暖窗依次点亮 + 上升橙光丝
-        const beat = (time * 0.35) % 3;
-        c.globalCompositeOperation = 'lighter';
-        for (const wn of fxState.wins) {
-          const active = beat >= wn.tier ? smoothstep(wn.tier, wn.tier + 0.45, beat) : 0.18;
-          const tw = 0.78 + 0.22 * Math.sin(time * 2.4 + wn.ph);
-          const a = active * tw * 0.42;
-          const rx = wn.x * w, ry = wn.y * h, rw = wn.w * w, rh = wn.h * h;
-          const g = c.createRadialGradient(rx + rw * 0.5, ry + rh * 0.5, 1, rx + rw * 0.5, ry + rh * 0.5, Math.max(rw, rh) * 1.6);
-          g.addColorStop(0, `rgba(255, 214, 134, ${a})`);
-          g.addColorStop(1, 'rgba(255, 146, 54, 0)');
-          c.fillStyle = g;
-          c.fillRect(rx - rw, ry - rh, rw * 3, rh * 3);
-          c.fillStyle = `rgba(255, 224, 160, ${a * 0.9})`;
-          c.fillRect(rx, ry, rw, rh);
-        }
-        // 上升橙色萤火光丝
-        for (const rb of fxState.ribbons) {
-          c.beginPath();
-          for (let i = 0; i <= 26; i++) {
-            const u = i / 26;
-            const y = h * (0.95 - u * 0.85);
-            const x = w * (rb.x0 + Math.sin(u * 6.5 - time * 1.8 + rb.ph) * rb.amp);
-            if (i === 0) c.moveTo(x, y); else c.lineTo(x, y);
-          }
-          const lg = c.createLinearGradient(0, h, 0, h * 0.1);
-          lg.addColorStop(0, 'rgba(255, 132, 48, 0.04)');
-          lg.addColorStop(0.5, 'rgba(255, 178, 86, 0.34)');
-          lg.addColorStop(1, 'rgba(255, 234, 174, 0)');
-          c.strokeStyle = lg;
-          c.lineWidth = 2.0;
-          c.stroke();
-        }
-      } else if (preset === 'S08A') {
-        // 虎溪穿林光斑 + 漫画速度线 + 飞叶
-        const spd = 1 + burstImpulse * 1.4;
-        c.globalCompositeOperation = 'lighter';
-        for (const b of fxState.bokehs) {
-          const prog = (b.x + time * b.spd * spd) % 1;
-          const x = prog * w * 1.2 - w * 0.1;
-          const y = ((b.y + prog * 0.38) % 1) * h;
-          const a = (0.14 + 0.18 * Math.sin(time * 6 + b.ph)) * Math.sin(prog * Math.PI);
-          const g = c.createRadialGradient(x, y, 0, x, y, b.rad);
-          g.addColorStop(0, `rgba(255, 232, 158, ${a})`);
-          g.addColorStop(1, 'rgba(255, 176, 76, 0)');
-          c.fillStyle = g;
-          c.beginPath(); c.arc(x, y, b.rad, 0, TAU); c.fill();
-        }
-        c.strokeStyle = 'rgba(255, 246, 224, 0.24)';
-        c.lineWidth = 1.1;
-        for (const ln of fxState.lines) {
-          const p = (ln.t + time * 1.4 * spd) % 1;
-          const x1 = (p * 1.3 - 0.15) * w, y1 = (ln.off + p * 0.35 - 0.15) * h;
-          c.beginPath(); c.moveTo(x1, y1); c.lineTo(x1 - w * ln.len, y1 - h * ln.len * 0.32); c.stroke();
-        }
-      } else if (preset === 'S08B') {
-        // 野樱花瓣 + 铁道微风蒸汽
-        for (const st of fxState.steam) {
-          const x = ((st.x + time * 0.03) % 1.2 - 0.1) * w;
-          const y = (st.y + Math.sin(time * 0.7 + st.ph) * 0.04) * h;
-          const g = c.createRadialGradient(x, y, 0, x, y, st.r);
-          g.addColorStop(0, 'rgba(255, 244, 246, 0.11)');
-          g.addColorStop(1, 'rgba(255, 244, 246, 0)');
-          c.fillStyle = g;
-          c.beginPath(); c.arc(x, y, st.r, 0, TAU); c.fill();
-        }
-        for (const p of fxState.petals) {
-          const x = p.x * w, y = p.y * h, s = p.s;
-          c.save();
-          c.translate(x, y);
-          c.rotate(p.rot);
-          c.scale(1, 0.45 + 0.55 * Math.abs(Math.cos(p.tilt)));
-          c.fillStyle = 'rgba(255, 206, 222, 0.86)';
-          c.beginPath();
-          c.moveTo(0, -s);
-          c.bezierCurveTo(s * 0.9, -s * 0.6, s * 0.75, s * 0.7, 0, s);
-          c.bezierCurveTo(-s * 0.75, s * 0.7, -s * 0.9, -s * 0.6, 0, -s);
-          c.fill();
-          c.restore();
-        }
-      } else if (preset === 'S08C') {
-        // 红油暖金火星 + 重庆孔明灯河
-        c.globalCompositeOperation = 'lighter';
-        for (const l of fxState.lanterns) {
-          const prog = ((1 - l.y) + time * l.vy) % 1;
-          const y = (0.76 - prog * 0.86) * h;
-          const x = (l.x + Math.sin(prog * 5 + l.ph) * 0.05) * w;
-          const lw = 7 * l.depth, lh = 10 * l.depth;
-          const a = Math.sin(prog * Math.PI) * (0.55 + 0.35 * l.depth);
-          const g = c.createRadialGradient(x, y, 0, x, y, lh * 2.2);
-          g.addColorStop(0, `rgba(255, 206, 108, ${a * 0.75})`);
-          g.addColorStop(1, 'rgba(255, 118, 36, 0)');
-          c.fillStyle = g;
-          c.beginPath(); c.arc(x, y, lh * 2.2, 0, TAU); c.fill();
-          c.fillStyle = `rgba(255, 224, 152, ${a})`;
-          c.fillRect(x - lw * 0.5, y - lh * 0.5, lw, lh);
-        }
-        for (const sp of fxState.sparks) {
-          const q = (sp.y - time * sp.vy) % 1;
-          const y = (0.45 + ((q + 1) % 1) * 0.55) * h;
-          const x = (sp.x + Math.sin(time * 3 + sp.ph) * 0.025) * w;
-          c.fillStyle = 'rgba(255, 154, 62, 0.75)';
-          c.beginPath(); c.arc(x, y, sp.s, 0, TAU); c.fill();
-        }
-      } else if (preset === 'S09') {
-        // 白金丁达尔光束 + 3 条物理波动红丝线
-        c.globalCompositeOperation = 'lighter';
-        for (let i = 0; i < 3; i++) {
-          const x0 = w * (0.18 + i * 0.28);
-          const g = c.createLinearGradient(x0, 0, x0 + w * 0.35, h);
-          g.addColorStop(0, 'rgba(255, 248, 228, 0.14)');
-          g.addColorStop(1, 'rgba(255, 248, 228, 0)');
-          c.fillStyle = g;
-          c.beginPath();
-          c.moveTo(x0, 0); c.lineTo(x0 + w * 0.14, 0);
-          c.lineTo(x0 + w * 0.44, h); c.lineTo(x0 + w * 0.24, h);
-          c.closePath(); c.fill();
-        }
-        c.globalCompositeOperation = 'source-over';
-        for (const th of fxState.threads) {
-          c.beginPath();
-          for (let i = 0; i <= 40; i++) {
-            const u = i / 40;
-            const env = Math.sin(u * Math.PI);
-            const y = th.y * h + (Math.sin(u * 9 - time * 2.4 + th.phase) * 5 + Math.sin(u * 14 + time * 9) * th.amp) * env;
-            if (i === 0) c.moveTo(u * w, y); else c.lineTo(u * w, y);
-          }
-          c.strokeStyle = 'rgba(218, 38, 48, 0.84)';
-          c.lineWidth = th.width;
-          c.shadowColor = 'rgba(255, 92, 92, 0.55)';
-          c.shadowBlur = 6;
-          c.stroke();
-        }
-      } else if (preset === 'S10') {
-        // 终章胶片定格：极细腻暖金电影放映机微尘 + 缓慢柔和的胶片边缘呼吸光晕
-        c.globalCompositeOperation = 'lighter';
-        const haloPulse = 0.08 + 0.045 * Math.sin(time * 0.85);
-        const hg = c.createRadialGradient(w * 0.5, h * 0.44, Math.min(w, h) * 0.18, w * 0.5, h * 0.44, Math.max(w, h) * 0.68);
-        hg.addColorStop(0, 'rgba(255, 220, 152, 0)');
-        hg.addColorStop(0.75, `rgba(255, 198, 118, ${(haloPulse * revealAlpha).toFixed(3)})`);
-        hg.addColorStop(1, 'rgba(255, 166, 82, 0)');
-        c.fillStyle = hg;
-        c.fillRect(0, 0, w, h);
-
-        for (const d of fxState.dust) {
-          const x = ((d.x + d.vx * time) % 1 + 1) % 1 * w;
-          const y = ((d.y + d.vy * time) % 1 + 1) % 1 * h;
-          const a = revealAlpha * (0.16 + 0.30 * Math.sin(time * 1.8 + d.ph) ** 2);
-          c.fillStyle = `rgba(255, 224, 162, ${a.toFixed(3)})`;
-          c.beginPath(); c.arc(x, y, d.s, 0, TAU); c.fill();
-        }
-      } else {
-        c.globalCompositeOperation = 'lighter';
-        for (const d of fxState.dust) {
-          const x = d.x * w, y = ((d.y + d.vy * time) % 1 + 1) % 1 * h;
-          c.fillStyle = `rgba(244, 212, 150, ${0.22 + 0.35 * Math.sin(time * 2.6 + d.ph)})`;
-          c.beginPath(); c.arc(x, y, d.s, 0, TAU); c.fill();
-        }
-      }
+      c.translate(x * w, y * h);
+      c.rotate(angle);
+      c.scale(rx, ry);
+      const g = c.createRadialGradient(0, 0, 0, 0, 0, 1);
+      g.addColorStop(0, color);
+      g.addColorStop(1, `${color}00`);
+      c.globalAlpha = clamp(alpha, 0, 1);
+      c.fillStyle = g;
+      c.fillRect(-1, -1, 2, 2);
       c.restore();
     }
 
-    // -----------------------------------------------------------------------
-    // 生命周期接口
-    // -----------------------------------------------------------------------
-    function resize(width, height, ratio = window.devicePixelRatio || 1) {
-      w = Math.max(1, width);
-      h = Math.max(1, height);
-      dpr = Math.max(0.5, Math.min(2, ratio));
-      for (const cv of [glCanvas, fxCanvas]) {
-        cv.width = Math.round(w * dpr);
-        cv.height = Math.round(h * dpr);
-        cv.style.width = `${w}px`;
-        cv.style.height = `${h}px`;
-      }
-      if (base2d) base2d.setTransform(dpr, 0, 0, dpr, 0, 0);
-      fx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      if (gpu) gpu.gl.viewport(0, 0, glCanvas.width, glCanvas.height);
+    function dust(x, y, r, color, a) {
+      glow(x, y, r * 3.5, r * 3.5, color, a * 0.25);
+      glow(x, y, r, r, color, a);
     }
 
-    function update(dt, t) {
-      if (dead) return;
-      dt = clamp(dt > 1 ? dt / 1000 : dt, 0, 0.06);
-      time = Number.isFinite(t) ? t : time + dt;
-      tear = lerp(tear, tearTarget, 1 - Math.exp(-dt * 12));
-      const gDiff = (((gravityTarget - gravityAngle) + 540) % 360) - 180;
-      gravityAngle = (gravityAngle + gDiff * (1 - Math.exp(-dt * 8)) + 360) % 360;
-      burstImpulse *= Math.exp(-dt * 2.2);
-      energy = lerp(energy, 0.24 + burstImpulse * 0.65, 1 - Math.exp(-dt * 5));
-
-      if (preset === 'S06') {
-        for (const cr of fxState.cranes) {
-          cr.x += cr.vx * dt; cr.y += cr.vy * dt;
-          cr.ry += cr.vr * dt; cr.rz += cr.vr * 0.4 * dt;
-          if (cr.x < -0.1 || cr.x > 1.1 || cr.y < -0.12 || cr.y > 1.1) {
-            cr.x = 0.5 + (rnd() - 0.5) * 0.16; cr.y = 0.62 + (rnd() - 0.5) * 0.16;
-            cr.vx = (rnd() - 0.5) * 0.18; cr.vy = -0.06 - rnd() * 0.14;
-          }
-        }
-      } else if (preset === 'S08B') {
-        const wind = 1 + burstImpulse * 2.2;
-        for (const p of fxState.petals) {
-          p.x = (p.x + p.vx * wind * dt + 1) % 1;
-          p.y = (p.y + p.vy * dt + 1) % 1;
-          p.rot += p.vr * dt; p.tilt += dt * 2.2;
-        }
-      } else if (preset === 'S09') {
-        for (const th of fxState.threads) th.amp *= Math.exp(-dt * 3.8);
-      }
-
-      if ((reportTimer -= dt) <= 0) {
-        reportTimer = 0.1;
-        onTelemetry?.(getState());
-      }
+    function line(points, color, width, alpha) {
+      c.beginPath();
+      points.forEach(([x, y], i) => i ? c.lineTo(x * w, y * h) : c.moveTo(x * w, y * h));
+      c.strokeStyle = color;
+      c.globalAlpha = alpha;
+      c.lineWidth = width;
+      c.stroke();
+      c.globalAlpha = 1;
     }
+
+    function veil(x, y, rx, ry) {
+      c.save();
+      c.globalCompositeOperation = 'destination-out';
+      c.translate(x * w, y * h);
+      c.scale(rx * w, ry * h);
+      const g = c.createRadialGradient(0, 0, 0.72, 0, 0, 1);
+      g.addColorStop(0, '#000');
+      g.addColorStop(1, '#0000');
+      c.fillStyle = g;
+      c.fillRect(-1, -1, 2, 2);
+      c.restore();
+    }
+
+    function each(n, fn) {
+      for (let i = 0; i < n; i++) fn(i, rand(i + 1), rand(i + 97), rand(i + 271));
+    }
+
+    const atmospheres = {
+      S01B() {
+        // 四格横条竖排（1->2->3->4 逐格点亮推进，第 4 格底边白马破框处泛起纸尘金光）
+        const sweep = clamp((tear - 0.14) * 5.0, 0, 4);
+        each(4, i => {
+          const y = i * 0.25;
+          const p = clamp(sweep - i, 0, 1), a = envelope(p);
+          glow(0.5, y + 0.125, w * 0.48, h * 0.12, gold, a * 0.11);
+          glow(p, y + 0.245, w * 0.18, 2.5, ivory, a * 0.44);
+        });
+        each(28, (i, a, b, z) => {
+          const p = fract(b + time * (0.018 + z * 0.018));
+          dust(0.16 + a * 0.68 + sin(time * 0.3 + i) * 0.012, 0.96 - p * 0.22,
+            0.8 + z, gold, envelope(p) * 0.52 * smoothstep(2.6, 3.8, sweep));
+        });
+      },
+
+      S03() {
+        each(74, (i, a, b, z) => {
+          const y = 0.56 + b * 0.38, x = a + sin(time * 0.23 + i) * 0.012;
+          if (x > 0.3 && x < 0.72 && y < 0.71) return;
+          glow(x, y, 4 + z * 24, 0.5 + z, gold, 0.32 * pulse(time * 0.8 + i * 7));
+        });
+        each(10, (i, a, b, z) => {
+          glow(fract(a + time * 0.006), 0.64 + b * 0.16, w * (0.12 + z * 0.17),
+            7 + z * 15, '#ffe9ce', 0.047, sin(i) * 0.04);
+        });
+        veil(0.51, 0.46, 0.31, 0.35);
+      },
+
+      S05() {
+        const dx = 0.8373 * w, len = hypot(dx, h), nx = -h / len, ny = dx / len;
+        const axis = [[0.0818, 0], [0.9191, 1]], breath = pulse(time * 0.62);
+        const g = c.createLinearGradient(w * 0.0818 - nx * 6, -ny * 6, w * 0.0818 + nx * 6, ny * 6);
+        g.addColorStop(0, '#fff8e500');
+        g.addColorStop(0.5, '#fff8e5');
+        g.addColorStop(1, '#fff8e500');
+        line(axis, g, 12, 0.09 + breath * 0.06);
+        line(axis, ivory, 0.85, 0.39 + breath * 0.15);
+        each(22, (i, a, b, z) => {
+          const p = 0.08 + a * 0.84 + sin(time * 0.14 + i) * 0.012;
+          const d = (0.012 + b * 0.087) * min(w, h) + sin(time * 0.3 + i) * 2;
+          for (const s of [-1, 1]) dust(0.0818 + p * 0.8373 + s * nx * d / w,
+            p + s * ny * d / h, 0.9 + z * 0.8, s > 0 ? gold : '#c6ceff', 0.32 + 0.16 * breath);
+        });
+      },
+
+      S06() {
+        each(35, (i, a, b, z) => {
+          const p = fract(a + time * 0.014), s = i % 2 ? 1 : -1;
+          const x = 0.5 + s * p * (0.28 + b * 0.21), y = 0.64 - p * (0.38 + z * 0.24);
+          if (i >= 7) return dust(x, y, 1 + z, '#ead3ae', envelope(p) * 0.44);
+          c.save();
+          c.translate(x * w, y * h);
+          c.scale(s * (0.6 + z), 0.6 + z);
+          c.rotate(-0.28 + sin(time * 0.4 + i) * 0.12);
+          c.globalAlpha = envelope(p) * 0.38;
+          c.fillStyle = '#fffdfa';
+          c.beginPath();
+          c.moveTo(-10, -5);
+          c.quadraticCurveTo(-3, -4, 0, 0);
+          c.quadraticCurveTo(4, -8, 10, -7);
+          c.lineTo(3, 1);
+          c.lineTo(-3, 3);
+          c.closePath();
+          c.fill();
+          c.restore();
+        });
+        for (const x of [0.28, 0.72]) veil(x, 0.52, 0.2, 0.25);
+      },
+
+      S07() {
+        each(30, (i, a, b, z) => {
+          const tier = i % 3, x = a * w, y = (0.08 + b * 0.4) * h;
+          c.save();
+          c.shadowColor = amber;
+          c.shadowBlur = 9 * dpr;
+          c.fillStyle = amber;
+          c.globalAlpha = 0.035 + 0.105 * pulse(time * 0.49 - tier * TAU / 3);
+          c.fillRect(x, y, 3 + z * 8, 5 + z * 10);
+          c.restore();
+        });
+        each(3, i => {
+          const path = Array.from({ length: 49 }, (_, k) => {
+            const p = k / 48;
+            return [0.5 + (i - 1) * 0.043 + sin(7 * p + time * 0.32 + i) * (0.018 + p * 0.12), 0.78 - p * 0.64];
+          });
+          line(path, amber, 0.55, 0.24);
+          const [x, y] = path[Math.floor(fract(time * 0.045 + i / 3) * 48)];
+          dust(x, y, 2, gold, 0.6);
+        });
+        veil(0.5, 0.42, 0.24, 0.27);
+      },
+
+      S08A() {
+        each(32, (i, a, b, z) => {
+          const x = a * 0.18 + sin(time * 0.19 + i) * 0.025;
+          glow(i % 2 ? x : 1 - x, b, 12 + z * 32, 10 + z * 23, amber, 0.11 * pulse(time * 0.36 + i));
+        });
+        each(16, (i, a, b, z) => {
+          const x = fract(a + time * 0.019) * 0.39, y = b * 0.32;
+          line([[x, y], [x + 0.045, y - 0.018], [x + 0.09, y - 0.029]], gold, 0.48, 0.07 + z * 0.1);
+        });
+      },
+
+      S08B() {
+        each(28, (i, a, b, z) => {
+          const p = fract(b + time * (0.014 + z * 0.014)), drift = sin(time * 0.39 + i) * 0.023;
+          const x = i % 3 === 0 ? a : (i % 2 ? a * 0.18 : 1 - a * 0.18);
+          const y = i % 3 === 0 ? p * 0.23 : p;
+          glow(x + drift, y, 3 + z * 4, 1.6 + z * 2, '#ffd9e0', envelope(p) * 0.51, i + time * 0.32);
+        });
+      },
+
+      S08C() {
+        each(38, (i, a, b, z) => {
+          const p = fract(b + time * 0.034);
+          dust(0.69 + a * 0.28 + sin(i + time * 0.26) * 0.026, 0.97 - p * 0.57, 1 + z, amber, envelope(p) * 0.39);
+        });
+        each(18, (i, a, b, z) => {
+          const p = fract(b + time * 0.009), x = a + sin(i + time * 0.2) * 0.012, y = 0.38 - p * 0.34;
+          glow(x, y, 8 + z * 7, 10 + z * 8, amber, 0.15 * envelope(p));
+          glow(x, y, 2 + z * 2, 3 + z * 3, gold, 0.67 * envelope(p));
+        });
+      },
+
+      S09() {
+        each(46, (i, a, b, z) => {
+          const p = fract(a + time * 0.018);
+          dust(p, 0.32 + p * 0.36 + (b - 0.5) * 0.26, 0.9 + z, ivory, 0.33 * envelope(p));
+        });
+        for (const y of [0.48, 0.56]) {
+          const path = Array.from({ length: 81 }, (_, i) => {
+            const x = i / 80, d = x - px;
+            return [x, y + 0.012 * sin(x * 10 + time * 0.48 + y * 38) + brush * 0.024 * exp(-d * d * 60) * sin(d * 39 - time * 4)];
+          });
+          line(path, '#e63c50', 3, 0.055);
+          line(path, '#e74a58', 0.72, 0.29 + pulse(time * 0.7) * 0.12);
+        }
+      },
+
+      S10() {
+        each(72, (i, a, b, z) => {
+          const x = a + 0.012 * sin(time * 0.28 + i), y = fract(b - time * (0.006 + z * 0.012));
+          if (x > 0.2 && x < 0.8 && y > 0.16 && y < 0.84) return;
+          dust(x, y, 0.7 + z * 1.5, gold, 0.15 + pulse(time * 0.67 + i) * 0.25);
+        });
+        const a = 0.11 + pulse(time * 0.42) * 0.05;
+        for (const x of [0, 1]) glow(x, 0.5, w * 0.2, h * 0.85, amber, a);
+        for (const y of [0, 1]) glow(0.5, y, w * 0.8, h * 0.15, amber, a);
+      }
+    };
 
     function render() {
       if (dead) return;
-      fx.clearRect(0, 0, w, h);
-      if (gpu && viewMode !== 'split') {
-        glCanvas.style.visibility = 'visible';
-        try {
-          drawBaseGL();
-        } catch (_e) {
-          gpu.destroy(); gpu = null;
-          base2d = glCanvas.getContext('2d');
-          stage.enableProceduralGlow(true);
-          drawBase2D();
-        }
-      } else {
-        if (gpu) {
-          glCanvas.style.visibility = 'hidden';
-          drawSplit2D(fx);
-        } else {
-          drawBase2D();
-          const rev = smoothstep(0.14, 0.72, tear);
-          stage.renderProceduralGlow(time, rev * (0.30 + burstImpulse * 0.40), lens.x, lens.y);
-        }
+      ctx.clearRect(0, 0, w, h);
+      if (quad && quad.gl.isContextLost()) fallback();
+      if (quad) {
+        const { gl, prog, u } = quad;
+        gl.useProgram(prog);
+        gl.viewport(0, 0, glCanvas.width, glCanvas.height);
+        gl.uniform2f(u('uSize'), glCanvas.width, glCanvas.height);
+        gl.uniform1f(u('uTear'), tear);
+        gl.uniform1f(u('uDpr'), dpr);
+        quad.draw();
+      } else paper();
+      const reveal = smoothstep(0.14, 0.72, tear);
+      if (!reveal || !atmospheres[preset]) return;
+      c.clearRect(0, 0, w, h);
+      c.lineCap = 'round';
+      atmospheres[preset]();
+      ctx.save();
+      ctx.globalAlpha = reveal * (0.86 + energy * 0.14);
+      ctx.drawImage(layer, 0, 0, w, h);
+      ctx.restore();
+    }
+
+    function update(dt, t) {
+      const step = clamp(dt, 0, 0.1);
+      time = Number.isFinite(t) ? t : time + step;
+      tear = lerp(tear, tearTarget, 1 - exp(-step * (drag ? 15 : 4.6)));
+      if (abs(tearTarget - tear) < 0.00015) tear = tearTarget;
+      energy *= exp(-step * 2.1);
+      brush *= exp(-step * 2.8);
+      if ((telTimer -= step) <= 0) {
+        telTimer = 0.08;
+        if (onTelemetry) onTelemetry(getState());
       }
-      drawSceneAtmosphere();
     }
 
     function setParam(k, v) {
-      if (k === 'viewMode' && ['tear', 'split', 'lightbox'].includes(v)) {
-        viewMode = v;
-        energy = Math.min(1, energy + 0.3);
-        onTelemetry?.(getState());
-      } else if (k === 'progress' && Number.isFinite(+v)) {
-        tearTarget = clamp(+v, 0, 1);
-      } else if (k === 'gravityAngle' && Number.isFinite(+v)) {
-        gravityTarget = ((+v % 360) + 360) % 360;
-        burstImpulse = 0.7;
-        onTelemetry?.(getState());
-      } else if (k === 'panelStep' && Number.isFinite(+v)) {
-        panelStep = clamp(Math.round(+v), 1, 4);
-        burstImpulse = 0.7;
-        onTelemetry?.(getState());
-      }
+      if (k === 'progress' && Number.isFinite(+v)) tearTarget = clamp(+v, 0, 1);
     }
 
-    function trigger(action) {
-      if (action === 'nextPanel') {
-        panelStep = (panelStep % 4) + 1;
-        burstImpulse = 0.85;
-        onAction?.(`已点亮第 ${panelStep} / 4 格漫画`);
-      } else if (action === 'toggleRawAlt') {
-        if (!media.rawAltOk) return;
-        altRaw = !altRaw;
-        if (gpu) {
-          try { gpu.uploadTex(activeRaw(), 0); } catch (_e) {}
-        }
-        onAction?.('toggleRawAlt');
-      } else if (action === 'burst') {
-        burstImpulse = 1.0;
-        if (preset === 'S06') {
-          fxState.cranes.forEach((cr) => {
-            cr.x = 0.5 + (rnd() - 0.5) * 0.1; cr.y = 0.58 + (rnd() - 0.5) * 0.1;
-            const a = rnd() * TAU, sp = 0.14 + rnd() * 0.28;
-            cr.vx = Math.cos(a) * sp; cr.vy = Math.sin(a) * sp - 0.08;
-          });
-        } else if (preset === 'S09') {
-          fxState.threads.forEach((th) => { th.amp = 24; });
-        }
-      } else if (action === 'reset') {
-        tearTarget = 0.0;
-        viewMode = 'tear';
-        panelStep = 4;
-      }
-      onTelemetry?.(getState());
+    function trigger(name) {
+      if (name === 'reset') tearTarget = 0;
+      else if (name === 'reveal') tearTarget = 1;
+      else if (name === 'burst') energy = 1;
+      else return;
+      if (onAction) onAction(name);
     }
 
-    function getState() {
-      const modeNames = { tear: '斜撕对比', split: '双图并置', lightbox: '胶片灯箱' };
-      const extra =
-        preset === 'S01B' ? `第 ${panelStep}/4 格` :
-        preset === 'S05' ? `引力 ${Math.round(gravityAngle)}°` :
-        modeNames[viewMode] || '双界';
-      return {
-        progress: tear,
-        energy,
-        viewMode,
-        gravityAngle,
-        panelStep,
-        statusText: extra,
-        renderBackend: gpu ? 'webgl2' : 'canvas2d',
-      };
+    function pointer(e) {
+      const r = fxCanvas.getBoundingClientRect();
+      px = clamp((e.clientX - r.left) / max(1, r.width), 0, 1);
+      py = clamp((e.clientY - r.top) / max(1, r.height), 0, 1);
+      if (e.type === 'pointerdown') {
+        if (drag || e.button !== 0) return;
+        drag = { id: e.pointerId, x: e.clientX, y: e.clientY, start: tearTarget, moved: false };
+        fxCanvas.setPointerCapture(e.pointerId);
+        return;
+      }
+      if (preset === 'S09' && abs(py - 0.52) < 0.11) brush = 1;
+      if (!drag || drag.id !== e.pointerId) return;
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (hypot(dx, dy) >= 9) drag.moved = true;
+      if (drag.moved) setParam('progress', drag.start + dx / max(1, r.width) + 0.29 * dy / max(1, r.height));
+      if (e.type === 'pointermove') return;
+      if (e.type === 'pointerup' && !drag.moved) trigger(tearTarget < 0.3 ? 'reveal' : 'burst');
+      drag = null;
+      if (fxCanvas.hasPointerCapture(e.pointerId)) fxCanvas.releasePointerCapture(e.pointerId);
+      if (onTelemetry) onTelemetry(getState());
     }
+
+    const events = ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'lostpointercapture'];
+    fxCanvas.style.touchAction = 'none';
+    events.forEach(type => fxCanvas.addEventListener(type, pointer));
+    const getState = () => ({ progress: tear, energy, renderBackend });
 
     function destroy() {
       if (dead) return;
       dead = true;
-      for (const [k, fn] of Object.entries(evs)) fxCanvas.removeEventListener(k, fn);
-      if (orientHandler) window.removeEventListener('deviceorientation', orientHandler);
-      if (gpu) gpu.destroy();
+      events.forEach(type => fxCanvas.removeEventListener(type, pointer));
+      if (quad) quad.destroy();
+      layer.width = layer.height = 0;
       stage.destroy();
     }
 
-    resize(container.clientWidth || 1, container.clientHeight || 1, window.devicePixelRatio || 1);
+    resize(container.clientWidth, container.clientHeight, window.devicePixelRatio || 1);
     return { resize, update, render, setParam, trigger, getState, destroy };
   }
 
   window.__ERI_ENGINE_COLLAGE_STAGE__ = createCollageStageEngine;
 })();
 
-// ==========================================================================
-// ENGINE REGISTRY & FILE:// PROCEDURAL GLOW
-// ==========================================================================
+/* ==================== chongqing_starmap.js ==================== */
+(() => {
+  'use strict';
+
+  const LANDMARKS = [
+    { id: 'guanyinqiao', name: '观音桥', date: '2024.01.20', note: '北仓文创街区 · 故事开始的第一格', lat: 29.58315, lon: 106.53175, count: 4, sceneId: 'S01A' },
+    { id: 'sunac',       name: '融创文旅城', date: '2024.04.25 · 06.22', note: '红校服木马与两趟激流勇进', lat: 29.63405, lon: 106.35728, count: 8, sceneId: 'S01A' },
+    { id: 'huaxuan',     name: '华轩路', date: '2024.06 — 2026.12', note: '同一条街走了九百一十天', lat: 29.53776, lon: 106.48612, count: 4, sceneId: 'S07' },
+    { id: 'huxi',        name: '虎溪', date: '2026.05.03', note: '景阳路傍晚林荫道与晚风', lat: 29.61039, lon: 106.31014, count: 12, sceneId: 'S08A' },
+    { id: 'dashiba',     name: '大石坝', date: '2026.06.10', note: '影院熄灯的那一秒', lat: 29.57348, lon: 106.49346, count: 12, sceneId: 'S02' },
+    { id: 'caiyun',      name: '彩云湖', date: '2026.09.25', note: '傍晚长廊与风里的浪声', lat: 29.51386, lon: 106.48344, count: 8, sceneId: 'S03' },
+    { id: 'weststation', name: '重庆西站', date: '2026.09.25', note: '山城夜色里的出发与归途', lat: 29.50267, lon: 106.43538, count: 1, sceneId: 'S10' },
+    { id: 'times',       name: '龙湖时代天街', date: '2025.08 — 2026.11', note: '去过六十一次的白柱长廊', lat: 29.53850, lon: 106.50817, count: 61, sceneId: 'S05' },
+  ];
+
+  const RIVERS = [
+    [[106.395, 29.655], [106.440, 29.605], [106.456, 29.582],
+      [106.495, 29.566], [106.542, 29.566], [106.588, 29.566]],
+    [[106.495, 29.475], [106.525, 29.508], [106.555, 29.545],
+      [106.588, 29.566], [106.615, 29.610]],
+  ];
+
+  const OFFSETS = {
+    guanyinqiao: [10, -12], sunac: [11, 0], huaxuan: [-11, -10],
+    huxi: [0, 17], dashiba: [-11, -12], caiyun: [11, 13],
+    weststation: [-11, 14], times: [12, 0],
+  };
+
+  const TAU = Math.PI * 2;
+  const RAD = Math.PI / 180;
+  const GOLD = '#f5dfa8';
+  const DARK = '#0B0B0D';
+  const FONT = '11px "Noto Serif SC", serif';
+  const mercator = lat => Math.log(Math.tan(Math.PI / 4 + lat * RAD / 2));
+
+  function createChongqingStarMap({ canvas, onSelectLandmark } = {}) {
+    const ctx = canvas && canvas.getContext('2d');
+    if (!ctx) throw new TypeError('A Canvas 2D context is required.');
+
+    let width = 0, height = 0, scale = 1, ox = 0, oy = 0;
+    let activeId = null, selectedAt = -Infinity, frame = 0;
+    let running = false, destroyed = false, elapsed = 0, previous = 0;
+    let points = [], trail = [], rivers = [], labels = [], distance = 0;
+    const originalCursor = canvas.style.cursor;
+    const north = mercator(29.66), south = mercator(29.47);
+    const span = (106.60 - 106.28) * RAD;
+    let seed = 20240120;
+    const random = () => ((seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296);
+
+    const dust = Array.from({ length: 75 }, () => ({
+      x: random(), y: random(), r: 0.28 + random() * 0.65,
+      phase: random() * TAU, speed: 0.35 + random() * 0.75,
+    }));
+
+    function project(lon, lat) {
+      return {
+        x: ox + (lon - 106.28) * RAD * scale,
+        y: oy + (north - mercator(lat)) * scale,
+      };
+    }
+
+    function circle(x, y, radius, color, stroke = 0) {
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, TAU);
+      if (stroke) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = stroke;
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = color;
+        ctx.fill();
+      }
+    }
+
+    function glow(x, y, radius, opacity) {
+      const gradient = ctx.createRadialGradient(x, y, 0, x, y, radius);
+      gradient.addColorStop(0, `rgba(245,223,168,${opacity})`);
+      gradient.addColorStop(0.35, `rgba(232,190,114,${opacity * 0.38})`);
+      gradient.addColorStop(1, 'rgba(232,190,114,0)');
+      circle(x, y, radius, gradient);
+    }
+
+    function riverPath(coords) {
+      const p = coords.map(pair => project(...pair));
+      const path = new Path2D();
+      path.moveTo(p[0].x, p[0].y);
+      for (let i = 0; i < p.length - 1; i++) {
+        const a = p[i - 1] || p[i], b = p[i], c = p[i + 1], d = p[i + 2] || c;
+        path.bezierCurveTo(
+          b.x + (c.x - a.x) / 6, b.y + (c.y - a.y) / 6,
+          c.x - (d.x - b.x) / 6, c.y - (d.y - b.y) / 6, c.x, c.y
+        );
+      }
+      return path;
+    }
+
+    function layoutLabels() {
+      ctx.font = FONT;
+      const occupied = points.map(({ x, y }) => [x - 7, y - 7, x + 7, y + 7]);
+      return points.map(({ x, y, landmark }) => {
+        const [dx, dy] = OFFSETS[landmark.id];
+        const w = ctx.measureText(landmark.name).width;
+        const options = [[dx, dy], [dx, -dy], [-dx, dy], [-dx, -dy],
+          [0, -18], [0, 18], [12, 0], [-12, 0], [0, 30], [0, -30]];
+        let best, score = Infinity;
+        for (const [u, v] of options) {
+          const left = Math.max(6, Math.min(width - w - 6, x + u - (u < 0 ? w : u ? 0 : w / 2)));
+          const cy = Math.max(10, Math.min(height - 10, y + v));
+          const box = [left - 2, cy - 7, left + w + 2, cy + 7];
+          const collisions = occupied.filter(([l, t, r, b]) =>
+            box[0] < r && box[2] > l && box[1] < b && box[3] > t).length;
+          if (collisions < score) {
+            best = { x: left, y: cy, box, landmark };
+            score = collisions;
+          }
+          if (!score) break;
+        }
+        occupied.push(best.box);
+        return best;
+      });
+    }
+
+    function resize() {
+      if (destroyed) return;
+      width = canvas.clientWidth || 340;
+      height = canvas.clientHeight || 380;
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+      if (canvas.clientWidth !== width) canvas.style.width = `${width}px`;
+      if (canvas.clientHeight !== height) canvas.style.height = `${height}px`;
+      ctx.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
+      scale = Math.min(width * 0.76 / span, height * 0.76 / (north - south));
+      ox = (width - span * scale) / 2;
+      oy = (height - (north - south) * scale) / 2;
+      points = LANDMARKS.map(landmark => ({ ...project(landmark.lon, landmark.lat), landmark }));
+      trail = [0, 1, 2, 7, 3, 4, 5, 6].map(i => points[i]);
+      distance = 0;
+      trail.forEach((p, i) => {
+        const q = trail[i - 1];
+        if (q) distance += Math.hypot(p.x - q.x, p.y - q.y);
+        p.travel = distance;
+      });
+      rivers = RIVERS.map(riverPath);
+      labels = layoutLabels();
+      draw();
+    }
+
+    function background(t) {
+      ctx.fillStyle = DARK;
+      ctx.fillRect(0, 0, width, height);
+      for (const s of dust) {
+        const alpha = 0.17 + 0.09 * Math.sin(t * s.speed + s.phase);
+        circle(s.x * width, s.y * height, s.r, `rgba(219,226,239,${alpha})`);
+      }
+      ctx.beginPath();
+      for (let i = 1; i < 10; i++) {
+        const x = width * i / 10, y = height * i / 10;
+        ctx.moveTo(x, 12); ctx.lineTo(x, 17);
+        ctx.moveTo(x, height - 12); ctx.lineTo(x, height - 17);
+        ctx.moveTo(12, y); ctx.lineTo(17, y);
+        ctx.moveTo(width - 12, y); ctx.lineTo(width - 17, y);
+      }
+      ctx.strokeStyle = 'rgba(187,201,221,0.13)';
+      ctx.lineWidth = 0.7;
+      ctx.stroke();
+      ctx.font = '9px serif';
+      ctx.fillStyle = 'rgba(195,207,222,0.30)';
+      ctx.fillText("29°33'N · 106°29'E", 23, height - 26);
+      ctx.fillText('N', width - 29, 27);
+    }
+
+    function drawRivers() {
+      for (const [color, weight] of [['rgba(130,178,224,0.14)', 6], ['rgba(176,210,240,0.24)', 1]]) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = weight;
+        rivers.forEach(path => ctx.stroke(path));
+      }
+      ctx.font = '9px "Noto Serif SC", serif';
+      ctx.fillStyle = 'rgba(162,193,221,0.46)';
+      const a = project(106.442, 29.608), b = project(106.548, 29.525);
+      ctx.fillText('嘉陵江', a.x + 8, a.y - 3);
+      ctx.fillText('长江', b.x + 7, b.y + 9);
+    }
+
+    function drawTrail(t) {
+      ctx.beginPath();
+      trail.forEach(({ x, y }, i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+      ctx.setLineDash([3, 5]);
+      ctx.lineWidth = 0.85;
+      ctx.strokeStyle = 'rgba(223,192,141,0.22)';
+      ctx.stroke();
+      ctx.setLineDash([]);
+      const travel = (t / 24 % 1) * distance;
+      const i = trail.findIndex((p, j) => j && p.travel >= travel);
+      if (i < 1) return;
+      const a = trail[i - 1], b = trail[i];
+      const f = (travel - a.travel) / (b.travel - a.travel);
+      const x = a.x + (b.x - a.x) * f, y = a.y + (b.y - a.y) * f;
+      glow(x, y, 10, 0.38);
+      circle(x, y, 1.35, GOLD);
+    }
+
+    function drawStar({ x, y, landmark }, t) {
+      const active = landmark.id === activeId;
+      const breath = (1 + Math.sin(t * 1.8)) / 2;
+      const r = 1.35 + Math.log2(landmark.count + 2) * 0.34;
+      glow(x, y, r * 5.5, active ? 0.65 : 0.32);
+      if (active) {
+        const pulse = Math.min(1, (t - selectedAt) / 1.2);
+        circle(x, y, r + 6 + breath * 2, 'rgba(245,223,168,0.48)', 0.8);
+        circle(x, y, r + 10 + breath * 3, 'rgba(245,223,168,0.18)', 0.65);
+        circle(x, y, 8 + pulse * 19, `rgba(245,223,168,${0.6 * (1 - pulse)})`, 1);
+      }
+      ctx.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const angle = i * TAU / 8, length = r * (i % 2 ? 0.6 : 2.65);
+        ctx.lineTo(x + Math.cos(angle) * length, y + Math.sin(angle) * length);
+      }
+      ctx.fillStyle = 'rgba(245,223,168,0.68)';
+      ctx.fill();
+      circle(x, y, r, GOLD);
+      circle(x, y, r * 0.45, '#fff7df');
+    }
+
+    function draw() {
+      ctx.lineCap = 'round';
+      ctx.textBaseline = 'middle';
+      background(elapsed);
+      drawRivers();
+      drawTrail(elapsed);
+      points.forEach(p => drawStar(p, elapsed));
+      ctx.font = FONT;
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(11,11,13,0.88)';
+      for (const { x, y, landmark } of labels) {
+        ctx.fillStyle = landmark.id === activeId ? GOLD : 'rgba(230,220,201,0.83)';
+        ctx.strokeText(landmark.name, x, y);
+        ctx.fillText(landmark.name, x, y);
+      }
+    }
+
+    function nearest(event) {
+      const rect = canvas.getBoundingClientRect();
+      const x = (event.clientX - rect.left) * width / rect.width;
+      const y = (event.clientY - rect.top) * height / rect.height;
+      let hit = null, radius = 26;
+      for (const p of points) {
+        const d = Math.hypot(x - p.x, y - p.y);
+        if (d <= radius) { hit = p.landmark; radius = d; }
+      }
+      return hit;
+    }
+
+    function setActiveId(id) {
+      if (destroyed) return;
+      activeId = LANDMARKS.some(p => p.id === id) ? id : null;
+      selectedAt = elapsed;
+      draw();
+    }
+
+    function select(event) {
+      const hit = nearest(event);
+      if (!hit) return;
+      setActiveId(hit.id);
+      if (typeof onSelectLandmark === 'function') onSelectLandmark(hit);
+    }
+
+    function hover(event) { canvas.style.cursor = nearest(event) ? 'pointer' : originalCursor; }
+    function tick(now) {
+      if (!running) return;
+      elapsed += Math.min(0.1, (now - previous) / 1000);
+      previous = now;
+      draw();
+      frame = requestAnimationFrame(tick);
+    }
+
+    function start() {
+      if (running || destroyed) return;
+      running = true;
+      previous = performance.now();
+      frame = requestAnimationFrame(tick);
+    }
+
+    function stop() {
+      running = false;
+      cancelAnimationFrame(frame);
+    }
+
+    function destroy() {
+      if (destroyed) return;
+      destroyed = true;
+      stop();
+      canvas.removeEventListener('click', select);
+      canvas.removeEventListener('pointermove', hover);
+      window.removeEventListener('resize', resize);
+      canvas.style.cursor = originalCursor;
+    }
+
+    canvas.addEventListener('click', select);
+    canvas.addEventListener('pointermove', hover);
+    window.addEventListener('resize', resize);
+    resize();
+    start();
+    return { resize, setActiveId, start, stop, destroy, landmarks: LANDMARKS };
+  }
+
+  window.EriChongqingStarMap = createChongqingStarMap;
+})();
+
+/* ==================== fx_dispatcher_footer.js ==================== */
 /* ============================================================================
  * 统一引擎调度注册表 (window.EriFXEngines)
  * 在 file:// 降级为 Canvas2D 时自动激活纯程序化无纹理 WebGL2 氛围光效叠加层。
@@ -2444,3 +2236,5 @@ void main() {
     shared: S,
   };
 })();
+
+

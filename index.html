@@ -10,32 +10,64 @@
 <body>
   <div class="grain-overlay" id="grainOverlay" aria-hidden="true"></div>
 
+  <!-- 原创电影配乐（就绪后自动无损流式播放，缺失时无缝回落柔美 WebAudio 钢琴环境音） -->
+  <audio id="ostAudio" loop preload="auto" src="./assets/audio/for_han_ost_master.mp3"></audio>
+
+  <!-- 开场极简暗房撕票入场幕（轻划虚线撕开副券合法解锁音频，零剧透、零工程字） -->
+  <div class="ticket-curtain" id="ticketCurtain" role="dialog" aria-modal="true" aria-label="入场电影票根">
+    <div class="ticket-stage">
+      <div class="ticket-card" id="ticketCard">
+        <div class="ticket-top">
+          <div class="ticket-emblem" aria-hidden="true"></div>
+          <div class="ticket-to">致 涵</div>
+          <div class="ticket-date">2026.12.27</div>
+          <div class="ticket-sub">私人放映入场券</div>
+        </div>
+
+        <div class="ticket-perf" id="ticketPerf" aria-hidden="true">
+          <span class="notch left"></span>
+          <span class="perf-dash"></span>
+          <span class="perf-progress" id="ticketTearFill"></span>
+          <span class="perf-glint"></span>
+          <span class="notch right"></span>
+        </div>
+
+        <div class="ticket-stub" id="ticketStub">
+          <div class="stub-hint">轻划虚线撕开副券入场</div>
+          <div class="stub-meta">重 庆 · 二 零 二 四 — 二 零 二 六</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div class="gallery-shell" id="galleryShell">
     <!-- 左侧极淡 35mm 光学音轨呼吸感 -->
     <aside class="optical-rail" aria-hidden="true">
       <canvas id="opticalTrackCanvas"></canvas>
     </aside>
 
-    <main class="gallery-main">
-      <!-- 极简顶栏：仅留「致 涵」与「伴读 / 声音」两个极轻入口 -->
+    <main class="gallery-main" id="galleryMain">
+      <!-- 极简顶栏：左侧仅「致 涵」，右侧仅「放映 · 伴读 · 声音」 -->
       <header class="top-bar">
         <span class="dedication" id="appTitle">致 涵</span>
         <div class="top-actions">
+          <button type="button" class="whisper-link" id="autoPlayBtn">放映</button>
+          <span class="sep-dot" aria-hidden="true">·</span>
           <button type="button" class="whisper-link" id="companionOpenBtn">伴读</button>
           <span class="sep-dot" aria-hidden="true">·</span>
-          <button type="button" class="whisper-link" id="audioToggleBtn">声音</button>
+          <button type="button" class="whisper-link active" id="audioToggleBtn">声音开</button>
         </div>
       </header>
 
-      <!-- 纯粹主画幅：四角零角标、零压图字幕、充裕留白 -->
-      <section class="stage-zone" aria-label="私人放映画幅">
+      <!-- 纯粹主画幅：严格 1:1 锁定原图纵横比、零裁切、零角标、零压图字幕 -->
+      <section class="stage-zone" id="stageZone" aria-label="私人放映画幅">
         <div class="stage-viewport" id="stageViewport">
           <div class="engine-mount" id="engineMount"></div>
         </div>
       </section>
 
       <!-- 画幅下方大留白诗意区 -->
-      <section class="poetic-zone">
+      <section class="poetic-zone" id="poeticZone">
         <!-- 仅时间与地点，零剧透 -->
         <div class="scene-meta" id="sceneMeta">2024.04.25 · 重庆 融创</div>
 
@@ -47,7 +79,7 @@
           <!-- S01A：安静悬浮的黄铜八音盒发条旋钮 -->
           <div class="interact-slot" id="slotTorn" hidden>
             <div class="crank-wrap">
-              <canvas id="brassCrankCanvas" width="136" height="136" aria-label="八音盒发条"></canvas>
+              <canvas id="brassCrankCanvas" width="120" height="120" aria-label="八音盒发条"></canvas>
             </div>
             <div class="whisper-hint">划开，或拧动发条</div>
           </div>
@@ -78,7 +110,7 @@
             </div>
           </div>
 
-          <!-- 其余 10 幕：轻划画面 + 极淡「原片 / 回忆」切换 -->
+          <!-- 其余 10 幕：轻划画面 + 极淡「原片 / 回忆」切换（S10 展开后轻浮「进入片尾」） -->
           <div class="interact-slot" id="slotCollage" hidden>
             <div class="whisper-row">
               <span class="whisper-hint">轻划画面</span>
@@ -88,13 +120,15 @@
                 <span class="switch-slash" aria-hidden="true">/</span>
                 <button type="button" class="switch-word" id="btnShowMemory">回忆</button>
               </div>
+              <span class="sep-dot" id="finaleSepDot" hidden aria-hidden="true">·</span>
+              <button type="button" class="whisper-action" id="btnEnterFinale" hidden>进入片尾</button>
             </div>
           </div>
         </div>
       </section>
 
       <!-- 最底部极简页码与 13 颗微米进度点 -->
-      <footer class="pager-bar">
+      <footer class="pager-bar" id="pagerBar">
         <div class="pager-controls">
           <button type="button" class="pager-arrow" id="prevSceneBtn" aria-label="上一幕">‹</button>
           <button type="button" class="pager-counter" id="indexOpenBtn" title="查看时间线目录">
@@ -131,7 +165,29 @@
       <div class="reel-list" id="reelList"></div>
       <div class="finale-lock">
         <p class="finale-note">合上漫画最后一页之前，把这一格留到最后再打开。</p>
-        <button type="button" class="finale-unlock-btn" id="unlockCreditsBtn">打开片尾</button>
+        <div class="finale-actions">
+          <button type="button" class="finale-unlock-btn" id="unlockCreditsBtn">打开片尾</button>
+          <button type="button" class="whisper-link" id="starmapOpenBtn">山城星图</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 重庆真实 EXIF 坐标手绘星图浮层 -->
+  <div class="sheet-overlay" id="starmapOverlay" aria-hidden="true">
+    <div class="sheet-inner starmap-inner">
+      <div class="sheet-topbar">
+        <span class="sheet-title">山城星图</span>
+        <button type="button" class="whisper-link" id="starmapCloseBtn">返回放映</button>
+      </div>
+      <p class="starmap-sub">二零二四至二零二六 · 嘉陵江与长江交汇处的真实足迹</p>
+      <div class="starmap-canvas-wrap" id="starmapCanvasWrap">
+        <canvas id="starmapCanvas"></canvas>
+      </div>
+      <div class="starmap-card" id="starmapCard">
+        <div class="starmap-card-meta" id="starmapCardMeta">2024.04.25 · 融创文旅城</div>
+        <div class="starmap-card-note" id="starmapCardNote">轻点星点，回到那一天的重庆。</div>
+        <button type="button" class="whisper-action" id="starmapJumpBtn">前往这一幕</button>
       </div>
     </div>
   </div>
@@ -141,6 +197,8 @@
     <div class="credits-topbar">
       <span class="sheet-title">片尾</span>
       <div class="credits-actions">
+        <button type="button" class="whisper-link" id="creditsStarmapBtn">山城星图</button>
+        <span class="sep-dot" aria-hidden="true">·</span>
         <button type="button" class="whisper-link" id="creditsPauseBtn">暂停</button>
         <span class="sep-dot" aria-hidden="true">·</span>
         <button type="button" class="whisper-link" id="creditsReplayBtn">重播</button>
