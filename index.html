@@ -8,6 +8,15 @@
   <title>致 涵</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="./styles.css">
+  <script>
+    (() => {
+      'use strict';
+      const secure = location.protocol === 'https:' ||
+        (location.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(location.hostname));
+      if (!secure || !('serviceWorker' in navigator)) return;
+      navigator.serviceWorker.register('./sw.js').catch(() => { /* 隐私模式下仍可直接放映 */ });
+    })();
+  </script>
 </head>
 <body>
   <main id="galleryMain" inert>
@@ -41,19 +50,28 @@
       <button id="nextSceneBtn" aria-label="下一幕">›</button>
     </footer>
   </main>
-  <section id="ticketCurtain" class="curtain" role="dialog" aria-modal="true" aria-label="入场券">
-    <button id="ticketCard" aria-label="撕开票根，开始放映" aria-describedby="ticketLine">
+  <section id="ticketCurtain" class="curtain" role="dialog" aria-modal="true" aria-label="入场券" aria-describedby="ticketAdvice ticketStatus" data-phase="loading">
+    <div id="ticketAdvice">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3 15v-3a9 9 0 0 1 18 0v3M3 15a2 2 0 0 1 2-2h2v8H5a2 2 0 0 1-2-2zM21 15a2 2 0 0 0-2-2h-2v8h2a2 2 0 0 0 2-2z"/>
+      </svg>建议佩戴耳机观看
+    </div>
+    <button id="ticketCard" disabled aria-label="撕开票根，开始放映" aria-describedby="ticketLine ticketStatus">
       <span class="ticket-face">
         <span class="ticket-city">重 庆</span>
+        <span class="ticket-emblem">
+        <canvas id="ticketMobius" aria-hidden="true"></canvas>
         <svg class="ticket-moon" viewBox="0 0 184 76" fill="none" stroke="currentColor" stroke-width=".9" aria-hidden="true">
           <circle cx="94" cy="32" r="22"/><path d="M5 49l21-8 18 2 15-9 23 8 19-6 10 2 19-10 9 6 14-1 26 12M12 54l29-6 18 3 24-5 18 2 25-6 39 8M28 58h120M58 62h62m-43 4h24"/>
           <path d="M45 46V20m90 18V9M35 23l110-8m-93 7v4m-4 0h8v6h-8zM122 17v4m-4 0h8v6h-8z"/>
         </svg>
+        </span>
         <strong>致 涵</strong><span class="ticket-date" id="ticketLine">第 01 场 · 私人放映 · 2026.12.27</span>
       </span>
       <span id="ticketPerf" aria-hidden="true"></span>
-      <span id="ticketStub"><span>撕开票根</span><small>二〇二四　—　二〇二六</small></span>
+      <span id="ticketStub"><span id="ticketStatus">正在校光装片 · 0%</span><small>二〇二四　—　二〇二六</small></span>
     </button>
+    <div class="ticket-exit"><button id="ticketEscape" hidden>信号较弱，先入场</button></div>
   </section>
   <section id="dragonSeal" class="curtain" role="dialog" aria-label="准映证" aria-modal="true" hidden>
     <button id="skipDragon">开始放映</button>
@@ -88,6 +106,7 @@
   <script src="./modules/dragon_seal.js"></script>
   <script src="./modules/auto_cinema.js"></script>
   <script src="./modules/ending_trilogy.js"></script>
+  <script src="./modules/mobius_splice.js"></script>
   <script src="./modules/electronic_stub.js"></script>
   <script src="./modules/light_table.js"></script>
   <script src="./modules/darkroom_135.js"></script>

@@ -103,6 +103,22 @@
     missing: '那些趁家里睡着后半夜偷偷溜出来的凌晨，几乎都没留下照片。\n最长的一次，我们在公园里一直逛到了天亮。',
     photographer: '摄影', before: '我', after: '你', goodnight: '早点睡。'
   };
+  const mobiusCopy = {
+    line: '把一条胶片拧半圈首尾接上，就没有正面反面，也没有散场。',
+    entry: '把胶片首尾接上', hint: '把首尾两段胶片轻轻拉到一起',
+    ends: [{ id:'S01A', label:'2024.04.25 · 红校服' }, { id:'S10', label:'2026 黄昏 · 重庆' }],
+    joined: ['2024 的红校服和 2026 的夕阳，原来一直在同一面胶片上。', '往后的日子，我们接着一圈一圈往后拍。'],
+    back: '回到散场', replay: '从第一幕重映'
+  };
+  // 三处共用 240 × 194 的印版。下弧两条边在 (96,153) 交换内外侧。
+  const mobiusMark = {
+    left: 'M120 30 C58 26 15 60 18 102 C20 132 57 151 96 153 C62 138 40 115 41 89 C42 56 79 36 120 38 Z',
+    right: 'M120 38 C172 40 204 67 201 100 C198 136 143 156 96 153 C153 179 217 150 222 102 C227 60 179 27 120 30 Z',
+    rim: 'M120 32 C59 28 17 60 20 102 C22 132 59 150 96 153 C143 156 198 136 201 100 C204 67 172 40 120 38',
+    bevel: 'M30 75 C16 114 46 148 96 153 C149 177 211 145 219 105 C212 154 147 183 96 153 C45 143 10 118 30 75 Z',
+    clasp: 'M114 18 L120 13 126 18 126 45 120 50 114 45 Z',
+    flare: 'M120 0 Q121 16 125 17 L138 19 Q124 20 123 23 L120 40 Q119 23 116 22 L102 19 Q117 18 118 15 Z'
+  };
   const credits = {
     title: '致 涵 · 私人放映记录', subtitle: '2024 — 2026 · 重庆',
     blocks: [
@@ -117,5 +133,5 @@
     letter: '涵，从融创那个阴天，到华轩路的冬夜，这些照片我又看了一遍。好多没来得及摆好姿势的瞬间，我都想留着。以后的日子，我想和你一格一格接着拍。', fin: '完'
   };
   const ui = { autoCinemaStart: '陪我看完', autoCinemaPause: '停一会儿', autoCinemaResume: '接着看', nextScene: '下一幕', entryLabel: '继续看' };
-  window.__CINEMA_DATA__ = { title: '致 涵', defaultSceneId: 'S01A', scenes, companionReels, mapNodes, endingCopy, credits, ui };
+  window.__CINEMA_DATA__ = { title: '致 涵', defaultSceneId: 'S01A', scenes, companionReels, mapNodes, endingCopy, mobiusCopy, mobiusMark, credits, ui };
 })();

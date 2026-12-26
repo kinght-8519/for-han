@@ -137,6 +137,24 @@
     g.putImageData(sheet,0,0);
   }
 
+  // 与散场页共用印版，先压一道纸白的下缘，再让棉纸纹理盖过银墨。
+  function emboss(g) {
+    const mark=ctx.data.mobiusMark;
+    g.save();
+    g.translate(780,1820); g.scale(.51,.51);
+    const foil=g.createLinearGradient(28,35,192,162);
+    ['#777d80','#cfcdc1','#858989','#b5b7b1','#757b80'].forEach((color,i)=>foil.addColorStop(i/4,color));
+    g.globalAlpha=.82; g.lineJoin='round';
+    for (const key of ['left','right','clasp']) {
+      const path=new Path2D(mark[key]);
+      g.save(); g.translate(0,3); g.strokeStyle='#fffae6'; g.lineWidth=3; g.stroke(path); g.restore();
+      g.fillStyle=foil; g.fill(path); g.strokeStyle='#676f73'; g.lineWidth=1.4; g.stroke(path);
+    }
+    g.strokeStyle='#fff9e7'; g.lineWidth=2; g.stroke(new Path2D(mark.rim));
+    g.fillStyle='#fffcef'; g.fill(new Path2D(mark.flare));
+    g.restore();
+  }
+
   function printStub(time, revisit) {
     const c=document.createElement('canvas');
     c.width=W; c.height=H;
@@ -173,6 +191,7 @@
     g.fillStyle=ink;
     for (let x=82;x<990;x+=24) g.fillRect(x,1700,13,2);
     text('早点睡。',556,1912,103,vermilion,serif,true);
+    emboss(g);
     g.fillStyle=ink;
     for (let x=112;x<965;) {
       const width=3*Math.ceil(rand()*4);

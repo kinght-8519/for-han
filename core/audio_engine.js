@@ -19,6 +19,94 @@
     main:['./assets/audio/for_han_ost_final.mp3','./assets/audio/for_han_ost_master.mp3'].filter(exists),
     darkroom:['./assets/audio/darkroom_solo_c5.mp3'].filter(exists)
   };
+  // 同一份预热结果交给播放端。媒体地址只在这一页内存活，交由浏览器随文档回收。
+  const warm=new Map();
+  const pathFor=key=>sources[key]?.[0] || `./assets/foley/${key==='projectorOnce'?projector:key}.mp3`;
+  async function streamAudio(url,report) {
+    const response=await fetch(url);
+    if (!response.ok || response.status===206) throw new Error('声音未收齐');
+    const total=Number(response.headers.get('content-length'));
+    if (!response.body?.getReader) return response.blob();
+    const reader=response.body.getReader(), parts=[];
+    let bytes=0;
+    for (;;) {
+      const {value,done}=await reader.read();
+      if (done) break;
+      parts.push(value); bytes+=value.byteLength;
+      report(bytes,total);
+    }
+    return new Blob(parts,{type:'audio/mpeg'});
+  }
+  async function warmAudio(key,report=()=>{}) {
+    const url=pathFor(key);
+    if (!url || !exists(url)) throw new Error('没有找到这一轨');
+    const blob=local ? null : await streamAudio(url,report);
+    if (blob && !blob.size) throw new Error('这一轨还没有声音');
+    const el=new Audio();
+    el.preload='auto'; el.src=blob?URL.createObjectURL(blob):url;
+    const item={el};
+    // 允许弱网放行后直接复用正在缓冲的媒体，不中途替换已起播的时钟。
+    warm.set(key,item);
+    if (local) el.load();
+    else {
+      report(blob.size,blob.size);
+      if (!ac) graph();
+    }
+    const playable=()=>new Promise((resolve,reject)=>{
+      const finish=()=>{
+        el.removeEventListener('canplay',finish); el.removeEventListener('error',finish);
+        if (el.error) reject(el.error); else resolve();
+      };
+      if (el.readyState>=3 || el.error) { finish(); return; }
+      el.addEventListener('canplay',finish); el.addEventListener('error',finish);
+    });
+    if (local || !ac || (key!=='main' && !effects.slice(0,3).includes(key))) return playable();
+    // 二刷时整轨已收进内存，首帧可播就放行。若手机限制媒体预热，仍等完整解码。
+    if (key==='main' && C.state.isRevisit) {
+      const ready=await Promise.race([playable().then(()=>true,()=>false),new Promise(resolve=>setTimeout(resolve,180,false))]);
+      if (ready) return;
+    }
+    try {
+      const bytes=await blob.arrayBuffer();
+      item.buffer=await new Promise((resolve,reject)=>ac.decodeAudioData(bytes,resolve,reject));
+    } catch { return playable(); }
+  }
+  // 预解码音轨与媒体元素共用播放、淡化、暂停和自动放映逻辑。只有换位或重播才重建声源。
+  function bufferTrack(key,buffer,trim) {
+    const output=bus(group(key)), duration=buffer.duration;
+    let node=null, offset=key==='main'?pendingSeek:0, start=0, loop=false;
+    const clock={
+      duration, readyState:4,
+      get paused() { return !node; },
+      get ended() { return !node && offset>=duration; },
+      get loop() { return loop; },
+      set loop(value) { loop=value; if (node) node.loop=loop; },
+      get currentTime() {
+        const t=offset+(node?ac.currentTime-start:0);
+        return loop?t%duration:Math.min(duration,t);
+      },
+      set currentTime(t) {
+        const running=!!node;
+        this.pause(); offset=Math.min(t,duration);
+        if (running) this.play();
+      },
+      set volume(value) { output.gain.value=value; },
+      pause() {
+        if (!node) return;
+        offset=this.currentTime; node.onended=null; node.stop(); node.disconnect(); node=null;
+      },
+      play() {
+        if (!node) {
+          if (offset>=duration) offset=0;
+          node=ac.createBufferSource(); node.buffer=buffer; node.loop=loop; node.connect(output);
+          node.onended=()=>{ node.disconnect(); node=null; offset=duration; };
+          start=ac.currentTime; node.start(0,offset);
+        }
+        return Promise.resolve();
+      }
+    };
+    return {el:clock,source:output,trim};
+  }
   function bus(parent) {
     const gain=ac.createGain(); gain.gain.value=0; gain.connect(parent||ac.destination); return gain;
   }
@@ -136,16 +224,21 @@
     if (!available()) return;
     if (missing.has(key)) { synth(key); return; }
     let track=tracks.get(key);
+    const prepared=warm.get(key);
+    if (!track && prepared?.buffer && ac) {
+      track=bufferTrack(key,prepared.buffer,trim);
+      tracks.set(key,track);
+    }
     if (!track) {
       const src=sources[key] ? sources[key].shift() : `./assets/foley/${key==='projectorOnce'?projector:key}.mp3`;
       if (!src || !exists(src)) { missing.add(key); synth(key); return; }
-      const el=new Audio(); track={el,trim}; tracks.set(key,track);
+      const el=prepared?.el || new Audio(); track={el,trim}; tracks.set(key,track);
       if (ac && !local) {
         try { track.source=ac.createMediaElementSource(el); track.source.connect(group(key)); } catch { track.source=null; }
       }
       const fail=()=>{
         if (tracks.get(key)!==track) return;
-        tracks.delete(key); el.pause(); track.source?.disconnect();
+        tracks.delete(key); warm.delete(key); el.pause(); track.source?.disconnect();
         if (!sources[key]?.length) missing.add(key);
         if (!sources[key] || mode===key) play(key,trim,loop);
       };
@@ -153,7 +246,8 @@
       if (key==='main') el.onloadedmetadata=()=>{
         if (pendingSeek>0) el.currentTime=Math.min(pendingSeek,el.duration || 175);
       };
-      el.preload='auto'; el.src=src;
+      if (!prepared) { el.preload='auto'; el.src=src; }
+      else if (key==='main' && el.readyState>=1) el.onloadedmetadata();
     }
     const {el}=track;
     if (loop && !el.paused) return;
@@ -166,7 +260,7 @@
       el.volume=0;
       if (!directFrame) directFrame=requestAnimationFrame(directFade);
     }
-    if (!loop) el.currentTime=key===pencil ? strokes[stroke] : 0;
+    if (!loop) { el.pause(); el.currentTime=key===pencil ? strokes[stroke] : 0; }
     if (key===pencil) {
       // 一条母带含三笔。以媒体时钟截停，首播缓冲、暂停、重开均不串入下一笔。
       clearTimeout(track.cutTimer);
@@ -193,13 +287,14 @@
     }
   }
   function unlock() {
-    if (!enabled) return;
+    // 全局按下和键盘事件也会调用这里；票幕内只允许真正撕开后起播。
+    if (!enabled || C.ticket?.blocking) return;
     if (!ac && !unlocked) graph();
     if (ac && ac.state!=='running') ac.resume().catch(()=>{});
     if (unlocked) return;
     unlocked=true;
     if (C.state.isAutoPlaying) seekMain(C.autoCinema.time);
-    music(.12);
+    music(0);
   }
   function notify() { C.state.emit('audio:change',{enabled,mode}); }
   function setEnabled(on) {
@@ -287,5 +382,5 @@
     tracks.get(pencil)?.el.pause();
     if (atEnd) { atEnd=false; seekMain(0); music(.65); }
   });
-  C.audio={unlock,isEnabled:()=>enabled,setEnabled,setMode,getMode:()=>mode,playFoley,setProjectorBreath,duck,playMusicBoxNote,getMainTime,seekMain,getMainDuration,hasMainClock,pauseMain,fadeToVacuum};
+  C.audio={unlock,warmAudio,pathFor,effects:[...effects],isEnabled:()=>enabled,setEnabled,setMode,getMode:()=>mode,playFoley,setProjectorBreath,duck,playMusicBoxNote,getMainTime,seekMain,getMainDuration,hasMainClock,pauseMain,fadeToVacuum};
 })();

@@ -295,7 +295,8 @@
     for (const [name,m] of rituals) {
       try { m.init?.(C); } catch (err) { console.warn('这一页未就绪',name,err); }
     }
-    const forcedTicket=params.get('ticket')==='1', dragon=params.get('dragon')==='1';
+    const forcedTicket=params.get('preload')==='1' || params.get('ticket')==='1';
+    const dragon=params.get('dragon')==='1';
     const auto=params.get('autoplay')==='1', ritual=params.get('ritual');
     const requested=scenes.find(s=>s.id===params.get('scene'));
     const direct=!forcedTicket && (dragon || auto || requested || ritual);
@@ -308,7 +309,10 @@
       goToScene(target?.id || data.defaultSceneId,target && params.has('reveal')?{reveal:params.get('reveal')}:{});
       if (direct && !dragon && ritual) {
         const stage=Number(params.get('stage'));
-        openRitual(ritual,[1,2,3,4].includes(stage)?{stage}:{});
+        const opts=[1,2,3,4].includes(stage)?{stage}:{};
+        // 快捷参数只作用于这次直达；重映后再接片，仍从两段原片开始。
+        if (ritual==='mobius_splice') opts.spliced=params.get('spliced')==='1';
+        openRitual(ritual,opts);
       }
     }
     syncLayers(); requestAnimationFrame(frame);

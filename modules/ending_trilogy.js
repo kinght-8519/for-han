@@ -59,10 +59,22 @@
       letter-spacing:.18em; animation-duration:1.08s; }
     .et-screen .et-house { font-size:clamp(23px,6.2vw,36px); letter-spacing:.18em; padding-left:.55em; --at:1.1s; }
     .et-screen .et-signature { letter-spacing:.15em; font-size:clamp(13px,3.5vw,17px); color:#736656;
-      margin:1.2em 0 clamp(20px,8vh,88px); line-height:1.5; --at:1.45s; }
+      margin:.55em 0 clamp(12px,3.4vh,38px); line-height:1.5; --at:1.45s; }
+    .et-screen .et-splice { display:flex; flex-direction:column; align-items:center; flex:none;
+      font:400 clamp(13px,3.33vw,16px)/1.9 var(--font-serif); letter-spacing:.015em;
+      color:#554f48; margin-bottom:clamp(8px,2.8vh,30px); animation:et-doors 1.12s 2s both; }
+    .et-splice svg { display:block; height:clamp(54px,9vh,84px); margin-bottom:.45em;
+      filter:drop-shadow(0 1px .5px #5d574822); transition:transform .7s ease; }
+    .et-splice .et-glint { transform-origin:120px 19px; animation:et-glint 5.6s 2.7s ease-in-out infinite; }
+    @keyframes et-glint { 0%,40%,100% { opacity:.55; transform:scale(.78) } 13% { opacity:1; transform:scale(1.3) } }
+    .et-splice .et-note { text-wrap:balance; line-break:strict; }
+    .et-splice .et-link { display:flex; align-items:center; height:44px; font-size:.94em; letter-spacing:.15em;
+      color:#575e66; text-decoration:underline; text-decoration-color:#939ca685; text-underline-offset:.48em; }
+    .et-splice:focus-visible { outline:1px solid #817768; outline-offset:3px; }
+    @media (hover:hover) { .et-splice:hover svg { transform:translateY(-2px) scale(1.06); } }
     .et-screen .et-exits { display:flex; flex-direction:column; align-items:center; color:#534b40;
       animation:et-doors .98s 2.5s both; }
-    .et-exits::before { content:''; width:32px; height:1px; background:#b5a78f; margin-bottom:1.3em; }
+    .et-exits::before { content:''; width:32px; height:1px; background:#b5a78f; margin-bottom:.75em; }
     @keyframes et-doors { from { visibility:hidden; opacity:0; } to { visibility:visible; opacity:1; } }
     .et-exits button { appearance:none; cursor:pointer; border:none; background:none; border-radius:0;
       box-shadow:none; font:400 clamp(15px,3.9vw,18px)/1.5 var(--font-serif,"Songti SC",SimSun,serif);
@@ -79,6 +91,14 @@
     @keyframes et-credit { from { transform:translateY(calc(27.5vh + .34em)); } to { transform:none; } }
     @keyframes et-develop { from { opacity:0; filter:sepia(1) brightness(.35); } to { opacity:1; filter:none; } }
     @keyframes et-strike { from { clip-path:inset(0 100% 0 0); } to { clip-path:inset(0); } }
+    @media(max-height:560px) {
+      [data-stage="4"] .et-screen { overflow-y:auto; justify-content:safe center; }
+      .et-screen .et-signature { margin:0 0 6px; }
+      .et-screen .et-splice { font-size:13px; margin:0; }
+      .et-splice svg { height:44px; margin:0; }
+      .et-screen .et-exits { display:grid; grid-template-columns:repeat(2,1fr); }
+      .et-exits::before { display:none; }
+    }
     @media(max-height:490px) {
       .et-screen { font-size:clamp(13px,4.4vh,17px); line-height:1.55; }
       .et-screen .et-title { margin-bottom:1vh; }
@@ -87,9 +107,7 @@
       .et-screen .et-credit { font-size:clamp(20px,7vh,29px); }
       .et-screen .et-line { line-height:2; font-size:clamp(17px,5vh,24px); }
       .et-screen .et-truth { font-size:clamp(23px,7vh,32px); }
-      .et-screen .et-signature { margin:1vh 0 3vh; }
-      .et-screen .et-exits { display:grid; grid-template-columns:repeat(2,1fr); }
-      .et-exits::before { display:none; }
+      .et-screen .et-house { font-size:21px; line-height:1.3; }
     }
     @media(prefers-reduced-motion:reduce) {
       section[data-ritual="ending_trilogy"][data-stage="4"],.et-screen *,.et-credit span::after {
@@ -225,17 +243,45 @@
     later(3640,clean);
   }
 
+  function silverMark() {
+    const m=ctx.data.mobiusMark;
+    return `<svg viewBox="0 0 240 194" fill="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="et-foil" x1="0" y1="0" x2="1" y2=".5">
+          <stop stop-color="#505a64"/><stop offset=".15" stop-color="#f9fcff"/><stop offset=".29" stop-color="#969ea6"/>
+          <stop offset=".52" stop-color="#56616e"/><stop offset=".75" stop-color="#c6cbd0"/>
+          <stop offset=".9" stop-color="#fff"/><stop offset="1" stop-color="#6d7784"/>
+        </linearGradient>
+        <linearGradient id="et-fold" x2=".25" y2="1">
+          <stop stop-color="#8b9198"/><stop offset=".42" stop-color="#f8fcff"/><stop offset=".69" stop-color="#7b828b"/>
+          <stop offset=".9" stop-color="#d8dfe5"/><stop offset="1" stop-color="#6a727b"/>
+        </linearGradient>
+      </defs>
+      <g stroke="#525e6cb3" stroke-width="1.65" stroke-linejoin="round">
+        <path d="${m.left}" fill="url(#et-foil)"/><path d="${m.right}" fill="url(#et-fold)"/>
+        <path d="${m.bevel}" fill="#66717d" stroke="none"/><path d="${m.rim}" stroke="white" stroke-width="1.8"/>
+        <path d="${m.clasp}" fill="url(#et-foil)"/>
+      </g>
+      <path d="M120 16V47" stroke="#f7fcff" stroke-width="5" stroke-dasharray="4 2"/>
+      <path class="et-glint" d="${m.flare}" fill="#fff" stroke="#ecf8ff" stroke-width="1.8"/>
+    </svg>`;
+  }
+
   function lights() {
+    const copy=ctx.data.mobiusCopy;
     screen.innerHTML=`<p class="et-house et-in">场灯亮了。</p><p class="et-signature et-in">致 涵 · 2026.12.27</p>
+      <button type="button" class="et-splice" data-exit="mobius_splice" inert>
+        ${silverMark()}<span class="et-note">${copy.line}</span><span class="et-link">${copy.entry}</span>
+      </button>
       <div class="et-exits" inert>
         <button type="button" data-exit="electronic_stub">留一张存根</button>
         <button type="button" data-exit="film">一起看电影</button>
         <button type="button" data-exit="darkroom_135"><span>暗房</span></button>
         <button type="button" data-exit="again">再看一遍</button>
       </div>`;
-    const exits=screen.querySelector('.et-exits');
-    if (reduced) exits.inert=false;
-    else later(2500,()=>{ exits.inert=false; });
+    const unlock=()=>screen.querySelectorAll('[inert]').forEach(el=>{ el.inert=false; });
+    if (reduced) unlock();
+    else later(2500,unlock);
     ctx.audio.playFoley('house_lights_click');
   }
 
