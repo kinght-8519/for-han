@@ -23,8 +23,9 @@
     <header class="top-bar">
       <h1>致 涵</h1>
       <nav aria-label="放映厅">
-        <button id="autoPlayBtn" aria-pressed="false">陪我看完</button><span aria-hidden="true">·</span>
-        <button id="companionOpenBtn">书签伴读</button><span aria-hidden="true">·</span>
+        <button id="filmOpenBtn" aria-haspopup="dialog" aria-controls="filmLayer" aria-label="一起看电影，纪念微电影，3分20秒"><span class="film-mark" aria-hidden="true">▶</span> 电影</button>
+        <button id="autoPlayBtn" aria-pressed="false">自动</button><span aria-hidden="true">·</span>
+        <button id="companionOpenBtn" aria-haspopup="dialog">伴读</button><span aria-hidden="true">·</span>
         <button id="audioToggleBtn" aria-pressed="true">声音开</button>
       </nav>
     </header>
@@ -80,8 +81,22 @@
   </section>
   <div id="ritual-roots"></div>
   <section id="filmLayer" class="ritual-layer" role="dialog" aria-label="我们的电影" aria-modal="true" hidden>
-    <video id="film" playsinline controls preload="none"></video>
-    <p id="filmMessage" hidden>涵，这一卷还在冲洗。</p><button id="closeFilm">回到放映厅</button>
+    <div id="microfilmOverlay">
+      <header class="film-head">
+        <div class="film-titles" role="group" aria-label="选择影片">
+          <button id="filmMainBtn" aria-pressed="true" aria-controls="film">纪念微电影 <small>· 3:20</small></button>
+          <button id="filmPendantBtn" aria-pressed="false" aria-controls="film">莫比乌斯吊坠 <small>· 0:15</small></button>
+        </div>
+        <button id="closeFilm">收起</button>
+      </header>
+      <div class="film-screen">
+        <video id="film" playsinline controls preload="none" aria-label="我们的电影"></video>
+        <p id="filmBuffer" role="status" hidden>正在调焦入画…</p>
+        <p id="filmMessage" role="alert" hidden>涵，这一卷还在冲洗。</p>
+        <button id="filmNext" hidden><span class="film-mark" aria-hidden="true">▶</span> 接着看 15 秒莫比乌斯吊坠彩蛋</button>
+      </div>
+      <p class="film-advice">横屏或全屏观看更清晰 · 建议佩戴耳机</p>
+    </div>
   </section>
   <script src="./assets/data/darkroom_bundle.js" onerror=""></script>
   <script src="./scenes_v3.js"></script>

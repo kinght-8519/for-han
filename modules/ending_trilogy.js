@@ -11,7 +11,7 @@
   const css = `
     section[data-ritual="ending_trilogy"] { background:#0B0B0D; color:#ebe5d9; }
     section[data-ritual="ending_trilogy"][data-stage="3"] { background:#110f0e; }
-    section[data-ritual="ending_trilogy"][data-stage="4"] { background:#F3EFE7; color:#1C1A17;
+    section[data-ritual="ending_trilogy"][data-stage="4"] { background:#F3EFE7; color:#1C1A17; --et-width:min(82vw,270px);
       animation:et-lights 2.5s cubic-bezier(.42,0,.36,1) both; }
     .et-screen { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center;
       justify-content:center; text-align:center; box-sizing:border-box; touch-action:manipulation;
@@ -60,13 +60,19 @@
     .et-screen .et-house { font-size:clamp(23px,6.2vw,36px); letter-spacing:.18em; padding-left:.55em; --at:1.1s; }
     .et-screen .et-signature { letter-spacing:.15em; font-size:clamp(13px,3.5vw,17px); color:#736656;
       margin:.55em 0 clamp(12px,3.4vh,38px); line-height:1.5; --at:1.45s; }
-    .et-screen .et-exits { display:flex; flex-direction:column; align-items:center; color:#534b40;
-      animation:et-doors .98s 2.5s both; }
-    .et-exits::before { content:''; width:32px; height:1px; background:#b5a78f; margin-bottom:.75em; }
+    .et-screen .et-film { display:flex; align-items:center; justify-content:center; gap:.6em; flex:none;
+      width:var(--et-width); min-height:clamp(50px,7.6vh,60px); border-radius:3em; background:#1C1A17; color:#F3EFE7;
+      font-size:clamp(16px,4.35vw,19px); letter-spacing:.09em; white-space:nowrap;
+      box-shadow:0 4px 13px #3827171c; animation:et-doors 1.12s 2s both; transition:background-color .26s; }
+    .et-film small { font-size:.8em; letter-spacing:.055em; color:#e2ceb0; }
+    .et-film:focus-visible { outline:2px solid #574d3f; outline-offset:4px; }
+    .et-screen .et-film:is(:hover,:active) { background:#383027; }
+    .et-screen .et-exits { display:flex; justify-content:center; flex:none; flex-wrap:wrap; align-items:center; color:#534b40;
+      margin-top:clamp(14px,3.5vh,40px); animation:et-doors .98s 2.5s both; }
     @keyframes et-doors { from { visibility:hidden; opacity:0; } to { visibility:visible; opacity:1; } }
     .et-exits button { appearance:none; cursor:pointer; border:none; background:none; border-radius:0;
-      box-shadow:none; font:400 clamp(15px,3.9vw,18px)/1.5 var(--font-serif,"Songti SC",SimSun,serif);
-      min-height:clamp(44px,6.6vh,60px); padding:0 1.4em; margin:0; letter-spacing:.1em; color:inherit; }
+      box-shadow:none; font:400 clamp(13px,3.7vw,16px)/1.5 var(--font-serif,"Songti SC",SimSun,serif);
+      min-height:clamp(44px,6.6vh,60px); padding:0 1em; margin:0; letter-spacing:.08em; color:inherit; }
     .et-exits button:hover { text-decoration:underline; text-underline-offset:.4em; text-decoration-thickness:1px; }
     .et-exits button:focus-visible { outline:1px solid currentColor; }
     .et-exits span { position:relative; }
@@ -82,8 +88,8 @@
     @media(max-height:560px) {
       [data-stage="4"] .et-screen { overflow-y:auto; justify-content:safe center; }
       .et-screen .et-signature { margin:0 0 6px; }
-      .et-screen .et-exits { display:grid; grid-template-columns:repeat(2,1fr); }
-      .et-exits::before { display:none; }
+      .et-screen .et-exits { margin-top:4px; }
+      .et-screen .et-film { min-height:44px; }
     }
     @media(max-height:490px) {
       .et-screen { font-size:clamp(13px,4.4vh,17px); line-height:1.55; }
@@ -267,9 +273,11 @@
         ${silverMark()}<span class="et-note" id="et-invitation">${copy.line.replace('，','，<br>')}</span>
         <span class="et-link" id="et-entry">${copy.entry}</span>
       </button>
+      <button type="button" class="et-film" data-exit="film" aria-haspopup="dialog" aria-controls="filmLayer" inert>
+        <span class="film-mark" aria-hidden="true">▶</span> 一起看电影 <small>· 3分20秒</small>
+      </button>
       <div class="et-exits" inert>
         <button type="button" data-exit="electronic_stub">留一张存根</button>
-        <button type="button" data-exit="film">一起看电影</button>
         <button type="button" data-exit="darkroom_135"><span>暗房</span></button>
         <button type="button" data-exit="again">再看一遍</button>
       </div>`;
@@ -315,7 +323,7 @@
       if (target==='again') {
         ctx.nav.closeRitual(name);
         ctx.nav.goToScene('S01A',{reveal:0,pauseAuto:true});
-      } else if (target==='film') ctx.nav.openMicrofilm();
+      } else if (target==='film') ctx.nav.openMicrofilm('main');
       else if (target) ctx.nav.openRitual(target);
     });
     screen.addEventListener('keydown',e=>{

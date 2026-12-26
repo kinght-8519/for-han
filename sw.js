@@ -1,10 +1,11 @@
 (() => {
   'use strict';
-  const CACHE_NAME = 'for-han-v3-mobius-2';
+  const CACHE_NAME = 'for-han-v3-mobius-3';
   const scope=self.registration.scope;
   const index=new URL('index.html',scope).href;
   const media=/\.(?:webp|mp3|m4a|json)$/i;
   const shell=/\.(?:html|css|js)$/i;
+  const score=/\/audio\/for_han_ost_final\.mp3$/i;
   const inSite=url=>url.href.startsWith(scope);
   const read=async key=>{
     try { return await (await caches.open(CACHE_NAME)).match(key); }
@@ -25,7 +26,8 @@
           // 新版安装必须重新校验脚本（含 modules/mobius/ 五件），避免复用旧版 HTTP 缓存。
           const runtime=shell.test(url.pathname);
           if (!runtime && await read(url)) continue;
-          await store(url,await fetch(url,{cache:runtime?'no-cache':'force-cache'}));
+          // 主配乐沿用旧地址。新缓存首次预热时也要向服务器重新校验。
+          await store(url,await fetch(url,{cache:runtime || score.test(url.pathname)?'no-cache':'force-cache'}));
         } catch { /* 某一卷暂缺，不阻断其他卷 */ }
       }
     }
@@ -59,38 +61,25 @@
       return res;
     } catch { return await read(key) || Response.error(); }
   }
-  // 音频元素会请求字节区间；只从完整缓存切片，绝不将局部响应存为母带。
-  async function audioRange(res,range) {
-    const parts=/^bytes=(\d*)-(\d*)$/i.exec(range);
-    if (!parts || (!parts[1] && !parts[2])) return res;
-    const blob=await res.blob(), size=blob.size;
-    const from=parts[1]?Number(parts[1]):Math.max(0,size-Number(parts[2]));
-    const to=parts[1] && parts[2]?Math.min(size-1,Number(parts[2])):size-1;
-    if (from>to) return new Response(null,{status:416,headers:{'Content-Range':`bytes */${size}`}});
-    return new Response(blob.slice(from,to+1,blob.type),{status:206,headers:{
-      'Content-Type':blob.type,'Accept-Ranges':'bytes','Content-Range':`bytes ${from}-${to}/${size}`,'Content-Length':String(to-from+1)
-    }});
-  }
-  async function cacheFirst(event) {
+  async function cacheFirst(event,url) {
     const req=event.request, cached=await read(req.url);
     if (!cached) {
-      const res=await fetch(req);
+      const res=score.test(url.pathname)?await fetch(req,{cache:'no-cache'}):await fetch(req);
       if (res.status===200) event.waitUntil(store(req.url,res.clone()));
       return res;
     }
     // 新鲜文件交给本地缓存；过期才在后台校验，二刷不再重下整套底片。
     const age=Date.now()-(Date.parse(cached.headers.get('Date')) || 0);
     if (age>3600000) event.waitUntil(fetch(req.url,{cache:'no-cache'}).then(res=>store(req.url,res)).catch(()=>{}));
-    const range=req.headers.get('Range');
-    return range?audioRange(cached,range):cached;
+    return cached;
   }
   self.addEventListener('fetch',event=>{
     const req=event.request, url=new URL(req.url);
-    // 视频完全交给原生播放器，保留移动端探测首尾两段的请求语义。
-    if (req.method!=='GET' || !inSite(url) || /\.mp4$/i.test(url.pathname)) return;
+    // 视频和所有分段请求均交给浏览器，保留服务器的 206、416 和拖动语义。
+    if (req.method!=='GET' || !inSite(url) || /\.mp4$/i.test(url.pathname) || req.headers.has('Range')) return;
     const home=url.pathname===new URL(scope).pathname || url.pathname===new URL(index).pathname;
     // 以路径后缀匹配任意深度的脚本和带版本参数的链接，离线按完整网址回退。
     if (home || shell.test(url.pathname)) event.respondWith(networkFirst(event,home?index:req.url));
-    else if (media.test(url.pathname)) event.respondWith(cacheFirst(event));
+    else if (media.test(url.pathname)) event.respondWith(cacheFirst(event,url));
   });
 })();

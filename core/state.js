@@ -151,22 +151,110 @@
       state.emit('ritual:open',{name,opts:args}); return true;
     } catch (err) { closeRitual(name); console.warn('这一页暂时无法打开',name,err); return false; }
   }
-  function closeFilm() {
-    const video=$('film'); $('filmLayer').hidden=true;
-    video.pause(); video.removeAttribute('src'); video.load();
-    C.audio.setMode('main'); syncLayers();
+  // 一次入场只保存一次放映厅状态；切片、重试、换解码器都共用同一块银幕。
+  let screening=null;
+  const hasFilm=url=>!Array.isArray(window.__AVAILABLE_MEDIA__) || window.__AVAILABLE_MEDIA__.includes(url);
+  function filmStatus(phase) {
+    const layer=$('filmLayer'), video=$('film'), buffer=$('filmBuffer');
+    const busy=phase==='loading' || phase==='waiting';
+    layer.dataset.state=phase;
+    video.hidden=phase==='error';
+    $('filmMessage').hidden=phase!=='error';
+    $('filmNext').hidden=phase!=='ended' || layer.dataset.film!=='main';
+    buffer.hidden=!busy;
+    if (!busy) return;
+    // 只显示播放头所在区间还能看多久，拖动后的断段不计入缓冲。
+    const ranges=video.buffered, t=video.currentTime;
+    let ahead=0;
+    for (let i=0;i<ranges.length;i++) {
+      if (ranges.start(i)<=t && t<ranges.end(i)) { ahead=Math.floor(ranges.end(i)-t); break; }
+    }
+    const text=(phase==='loading'?'正在调焦入画…':'正在缓冲…')+(ahead?` · 已缓冲 ${ahead} 秒`:'');
+    if (buffer.textContent!==text) buffer.textContent=text;
   }
-  function openMicrofilm() {
-    C.nav.stopAutoCinema();
-    if (stack.at(-1) && stack.at(-1)!=='ending_trilogy') closeRitual();
-    C.audio.setMode('silent'); $('filmLayer').hidden=false; syncLayers();
-    const video=$('film'), url='./assets/video/for_han_film_720p_web.mp4';
-    $('closeFilm').focus();
-    const absent=Array.isArray(window.__AVAILABLE_MEDIA__) && !window.__AVAILABLE_MEDIA__.includes(url);
-    video.hidden=absent; $('filmMessage').hidden=!absent;
-    if (absent) return;
-    video.muted=!C.audio.isEnabled(); video.src=url;
-    video.play().catch(()=>{ /* 浏览器要求再点一次时保留原生控制条 */ });
+  function releaseFilm() {
+    const video=$('film');
+    screening?.source?.abort();
+    video.pause(); video.preload='none';
+    if (video.hasAttribute('src')) { video.removeAttribute('src'); video.load(); }
+  }
+  function closeFilm() {
+    if (!screening) return;
+    const {mode,trigger}=screening, layer=$('filmLayer');
+    releaseFilm(); screening=null;
+    layer.hidden=true; filmStatus('closed');
+    delete layer.dataset.film; delete layer.dataset.codec;
+    // 触屏首次按下尚未授予有声播放权限，在收起按钮的点击手势中再次唤醒时钟。
+    if (navigator.userActivation?.isActive) C.audio.unlock();
+    C.audio.setMode(mode); syncLayers();
+    const parent=stack.length ? getOverlayRoot(stack.at(-1)) : $('galleryMain');
+    const fallback=stack.length ? parent : $('filmOpenBtn');
+    (parent.contains(trigger)?trigger:fallback).focus({preventScroll:true});
+  }
+  function loadFilm(which,codec,resume=0) {
+    const layer=$('filmLayer'), video=$('film'), film=data.films[which];
+    releaseFilm();
+    layer.dataset.codec=codec;
+    if (!hasFilm(film[codec])) { filmStatus('error'); return; }
+    screening.source=new AbortController();
+    const {signal}=screening.source;
+    const on=(name,fn)=>video.addEventListener(name,fn,{signal});
+    const fail=()=>{
+      if (signal.aborted) return;
+      // 个别设备声明支持高效编码，真正解码时才失败。只回退一次，沿用播放位置和静音选择。
+      if (codec==='hevc') { loadFilm(which,'h264',video.currentTime || resume); return; }
+      releaseFilm(); filmStatus('error');
+    };
+    on('error',fail);
+    on('loadstart',()=>filmStatus('loading'));
+    on('progress',()=>{
+      const phase=layer.dataset.state;
+      if (phase==='waiting' || phase==='loading') filmStatus(phase);
+    });
+    if (resume>0) on('loadedmetadata',()=>{ video.currentTime=Math.min(resume,video.duration); });
+    on('waiting',()=>filmStatus('waiting'));
+    on('canplay',()=>filmStatus('ready'));
+    on('playing',()=>filmStatus('playing'));
+    on('pause',()=>{ if (!video.ended && !video.error) filmStatus('paused'); });
+    on('seeking',()=>{ if (layer.dataset.state==='ended') filmStatus('ready'); });
+    on('ended',()=>filmStatus('ended'));
+    async function play() {
+      try { await video.play(); }
+      catch (err) {
+        if (signal.aborted || err.name==='AbortError') return;
+        if (err.name!=='NotAllowedError') { fail(); return; }
+        // 直达链接没有点击手势，先静音重试；仍受限时保留可点击的原生控制条。
+        if (!video.muted) { video.muted=true; return play(); }
+        video.preload='metadata'; filmStatus('paused');
+      }
+    }
+    filmStatus('loading');
+    video.src=data.mediaURL(film[codec]);
+    play();
+  }
+  function openMicrofilm(which='main') {
+    if (which!=='main' && which!=='pendant') return;
+    const layer=$('filmLayer'), video=$('film'), film=data.films[which];
+    if (!screening) {
+      C.nav.stopAutoCinema();
+      if (stack.length && !['ending_trilogy','darkroom_135'].includes(stack.at(-1))) closeRitual();
+      if (C.scene.id==='S02' && C.instance?.getState?.().phase==='charging') C.instance.triggerAction('cancelCharge');
+      screening={mode:C.audio.getMode(),trigger:document.activeElement};
+      C.audio.setMode('silent');
+      video.muted=!C.audio.isEnabled();
+      layer.hidden=false; syncLayers(); $('closeFilm').focus({preventScroll:true});
+    } else if (layer.dataset.film===which && layer.dataset.state!=='error' && !video.ended) {
+      if (video.paused) video.play().catch(()=>{});
+      return;
+    }
+    layer.dataset.film=which;
+    video.setAttribute('aria-label',film.title);
+    $('filmMainBtn').setAttribute('aria-pressed',String(which==='main'));
+    $('filmPendantBtn').setAttribute('aria-pressed',String(which==='pendant'));
+    if (document.activeElement===$('filmNext')) $('filmPendantBtn').focus({preventScroll:true});
+    const hevc=hasFilm(film.hevc) && (video.canPlayType('video/mp4; codecs="hvc1.1.6.L123.90"') ||
+      video.canPlayType('video/mp4; codecs="hvc1.1.6.L120.90"'));
+    loadFilm(which,hevc?'hevc':'h264');
   }
   function prefetch(index) {
     const s=scenes[index]; if (!s) return;
@@ -262,6 +350,7 @@
       document.body.classList.toggle('vacuum',mode==='vacuum');
       idle();
       const on=C.audio.isEnabled(); $('audioToggleBtn').textContent=on?'声音开':'声音关';
+      if (screening) $('film').muted=!on;
       $('audioToggleBtn').setAttribute('aria-pressed',String(on));
     });
     state.on('auto:change',({paused})=>{
@@ -280,8 +369,13 @@
     hold.onpointercancel=()=>action('cancelCharge');
     hold.onpointerup=()=>{ if (C.instance?.getState?.().phase==='charging') action('cancelCharge'); };
     hold.onclick=e=>{ if (e.detail===0) action('triggerBurn'); };
+    // 兼容浏览器缓存的旧票幕脚本：场外预热若写入片源，在浏览器发起请求前撤销。
+    new MutationObserver(()=>{
+      if (!screening && $('film').hasAttribute('src')) releaseFilm();
+    }).observe($('film'),{attributes:true,attributeFilter:['src']});
+    $('filmOpenBtn').onclick=$('filmMainBtn').onclick=()=>openMicrofilm();
+    $('filmNext').onclick=$('filmPendantBtn').onclick=()=>openMicrofilm('pendant');
     $('closeFilm').onclick=closeFilm;
-    $('film').onerror=()=>{ if (!$('filmLayer').hidden) { $('film').hidden=true; $('filmMessage').hidden=false; } };
     document.addEventListener('visibilitychange',()=>{lastFrame=0; idle();});
     document.addEventListener('keydown',e=>{
       if (e.defaultPrevented || curtain()) return;
@@ -316,11 +410,15 @@
     const spliced=params.get('spliced')==='1';
     const auto=params.get('autoplay')==='1', ritual=params.get('ritual') || (spliced?'mobius_splice':null);
     const requested=scenes.find(s=>s.id===params.get('scene'));
-    const direct=!forcedTicket && (dragon || auto || requested || ritual);
+    const cinema=params.get('cinema'), film=cinema==='1'?'main':cinema==='pendant'?'pendant':null;
+    const direct=!forcedTicket && (film || dragon || auto || requested || ritual);
     $('ticketCurtain').hidden=!!direct;
     if (!direct) C.ticket.open();
-    else if (dragon) C.dragon.open(true);
-    if (auto && direct && !dragon) C.nav.startAutoCinema();
+    else if (!film && dragon) C.dragon.open(true);
+    if (direct && film) {
+      openMicrofilm(film);
+      goToScene(requested?.id || data.defaultSceneId);
+    } else if (auto && direct && !dragon) C.nav.startAutoCinema();
     else {
       const target=direct && !dragon && requested;
       goToScene(target?.id || data.defaultSceneId,target && params.has('reveal')?{reveal:params.get('reveal')}:{});

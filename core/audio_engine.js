@@ -21,11 +21,17 @@
   };
   // 同一份预热结果交给播放端。媒体地址只在这一页内存活，交由浏览器随文档回收。
   const warm=new Map();
-  const pathFor=key=>sources[key]?.[0] || `./assets/foley/${key==='projectorOnce'?projector:key}.mp3`;
+  const requestURL=(key,path)=>key==='main' && path ? C.data.mediaURL(path) : path;
+  // 弱网提前入场时，播放端会取走候选首项。预热和缓存登记仍使用同一个原始地址。
+  const original={main:sources.main[0],darkroom:sources.darkroom[0]};
+  const pathFor=key=>sources[key] ? requestURL(key,original[key]) : `./assets/foley/${key==='projectorOnce'?projector:key}.mp3`;
   async function streamAudio(url,report) {
     const response=await fetch(url);
     if (!response.ok || response.status===206) throw new Error('声音未收齐');
-    const total=Number(response.headers.get('content-length'));
+    // 浏览器先解开传输压缩；只有未压缩的长度能和流中累计的字节数直接比较。
+    const encoding=response.headers.get('content-encoding');
+    const length=Number(response.headers.get('content-length'));
+    const total=(!encoding || encoding==='identity') && Number.isSafeInteger(length) && length>0 ? length : 0;
     if (!response.body?.getReader) return response.blob();
     const reader=response.body.getReader(), parts=[];
     let bytes=0;
@@ -35,11 +41,12 @@
       parts.push(value); bytes+=value.byteLength;
       report(bytes,total);
     }
+    if (total && bytes!==total) throw new Error('声音未收齐');
     return new Blob(parts,{type:'audio/mpeg'});
   }
   async function warmAudio(key,report=()=>{}) {
     const url=pathFor(key);
-    if (!url || !exists(url)) throw new Error('没有找到这一轨');
+    if (!url || (!sources[key] && !exists(url))) throw new Error('没有找到这一轨');
     const blob=local ? null : await streamAudio(url,report);
     if (blob && !blob.size) throw new Error('这一轨还没有声音');
     const el=new Audio();
@@ -168,7 +175,9 @@
         }
       }
       clearTimeout(t.sleep);
-      if (!to) t.sleep=setTimeout(()=>{
+      // 影片自带声轨。先同步停表，再把播放权交给视频，避免缓存命中时两轨同响。
+      if (mode==='silent') t.el.pause();
+      else if (!to) t.sleep=setTimeout(()=>{
         if (gainFor(key)!==0) return;
         if (key==='main' && (mode==='vacuum' || preMute || C.state.isAutoPlaying)) return;
         t.el.pause();
@@ -246,7 +255,7 @@
       if (key==='main') el.onloadedmetadata=()=>{
         if (pendingSeek>0) el.currentTime=Math.min(pendingSeek,el.duration || 175);
       };
-      if (!prepared) { el.preload='auto'; el.src=src; }
+      if (!prepared) { el.preload='auto'; el.src=requestURL(key,src); }
       else if (key==='main' && el.readyState>=1) el.onloadedmetadata();
     }
     const {el}=track;
@@ -308,7 +317,7 @@
     const prev=mode, prepared=preMute; mode=next;
     if (next==='vacuum') preMute=false;
     if (prev==='vacuum' && C.state.isAutoPlaying && !hasMainClock()) seekMain(C.autoCinema.time);
-    music(next==='vacuum' ? (C.state.isAutoPlaying || prepared ? 0 : .25) : prev==='vacuum' ? .08 : next==='silent' ? .28 : .85);
+    music(next==='silent' ? 0 : next==='vacuum' ? (C.state.isAutoPlaying || prepared ? 0 : .25) : prev==='vacuum' ? .08 : .85);
     notify();
   }
   function fadeToVacuum(remaining) {

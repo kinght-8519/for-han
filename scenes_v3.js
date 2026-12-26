@@ -24,7 +24,7 @@
     },
     {
       id: 'S06', date: '2025.03.09', place: '重庆', aspect: landscape,
-      art: './assets/S06_P020_P021_kiss_origami.webp', raw: './assets/raw/S06_P020_raw.webp', rawAlt: './assets/raw/S06_P021_raw.webp',
+      art: './assets/S06_P020_P021_kiss_origami.webp', raw: './assets/raw/S06_P021_raw.webp', rawAlt: './assets/raw/S06_P020_raw.webp',
       caption: '我还记得书柜前偷亲的那个午后。两张照片，隔了85秒。', hint: '轻划画面'
     },
     {
@@ -77,13 +77,13 @@
   });
 
   const companionReels = [
-    ['书签一', '前两幕', 'S01A', '涵，翻到融创那张红校服合照，我又想起那天的阴天。头顶那排白灯泡一直没亮。隔了这么久，照片里的你还坐在那里。我想和你一起，再看一会儿。'],
-    ['书签二', '激流勇进与游乐园', 'S04', '六月那天，我和你连着玩了两趟激流勇进。头发和镜片都淋透了，你还笑得那么开心。现在看这张照片，我先想起来的，还是你那天的笑。'],
-    ['书签三', '中段日常', 'S06', '我记得书柜前偷亲的那个午后，两张照片隔了八十五秒。还有夏夜里替你剥的虾，虎溪晚风里脱给你披的格纹衬衫。翻到这些，我才发现，那些普通日子，我还记得挺清楚。'],
-    ['书签四', '最后五幕', 'S02', '涵，后面还有几张，我想陪你慢慢看。彩云湖那天，你靠在我肩上；时代天街，我和你在同一根柱子旁，隔了八十一秒。再往后，是一起走了九百一十天的华轩路。翻到最后那张夕阳时，我想多停一会儿。']
-  ].map(([cue, pageHint, sceneId, note], i) => {
+    ['书签一', '前两幕', 'S01A', 28, '翻相册第一眼就撞见红光那件红校服了。戴好耳机慢慢往后滑，第一页左下角那个小发条也可以拧拧看。'],
+    ['书签二', '激流勇进与游乐园', 'S04', 32, '那天忘带学生证真挺离谱的，辛苦你在地铁口站着等我。后面那张很土的路牌，滑开看看我怎么把它救回来的。'],
+    ['书签三', '中段日常', 'S06', 38, '书柜前那页点一下画面会换张，滑开有小惊喜；再往后还有虎溪后座披衬衫和两件校服那两页，录音里没剧透，你自己翻着看。'],
+    ['书签四', '最后五幕', 'S02', 56, '最后这几页慢点翻就好。大石坝电影院那一页可以按住屏幕一两秒试试；整本看完以后，后面还藏着给你的散场小电影和那枚环。']
+  ].map(([cue, pageHint, sceneId, durationSec, note], i) => {
     const code = `0${i + 1}`, file = `./assets/voices/voice_${code}`;
-    return { code, cue, title: cue, pageHint, sceneId, note, voiceLabel: `我的伴读 · ${code}`, audio: `${file}.mp3`, audioAlt: `${file}.m4a` };
+    return { code, cue, title: cue, pageHint, sceneId, durationSec, note, voiceLabel: `我的伴读 · ${code}`, audio: `${file}.mp3`, audioAlt: `${file}.m4a` };
   });
 
   // 逐张核对原片定位；相机未写海拔的点留空，不用附近照片的读数补齐。
@@ -145,6 +145,12 @@
     ],
     letter: '涵，从融创那个阴天，到华轩路的冬夜，这些照片我又看了一遍。好多没来得及摆好姿势的瞬间，我都想留着。以后的日子，我想和你一格一格接着拍。', fin: '完'
   };
-  const ui = { autoCinemaStart: '陪我看完', autoCinemaPause: '停一会儿', autoCinemaResume: '接着看', nextScene: '下一幕', entryLabel: '继续看' };
-  window.__CINEMA_DATA__ = { title: '致 涵', defaultSceneId: 'S01A', scenes, companionReels, mapNodes, endingCopy, mobiusCopy, mobiusGems, mobiusMark, credits, ui };
+  const films = {
+    main: { title: '纪念微电影', h264: './assets/video/for_han_film_720p_web.mp4', hevc: './assets/video/for_han_film_web_hevc.mp4' },
+    pendant: { title: '莫比乌斯吊坠', h264: './assets/video/for_han_mobius_pendant_web_hd.mp4', hevc: './assets/video/for_han_mobius_pendant_web_hevc.mp4' }
+  };
+  // 清单保留原路径，网络请求用版本号隔离旧电影与旧配乐的浏览器缓存。
+  const mediaURL = path => location.protocol === 'file:' ? path : `${path}?v=3`;
+  const ui = { autoCinemaStart: '自动', autoCinemaPause: '暂停', autoCinemaResume: '继续', nextScene: '下一幕', entryLabel: '继续看' };
+  window.__CINEMA_DATA__ = { title: '致 涵', defaultSceneId: 'S01A', scenes, companionReels, mapNodes, endingCopy, mobiusCopy, mobiusGems, mobiusMark, credits, films, mediaURL, ui };
 })();

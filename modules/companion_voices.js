@@ -5,7 +5,7 @@
   const dock = [
     ['light_table', '灯箱', '把照片放到灯下'], ['chongqing_map', '重庆', '走过的重庆'],
     ['electronic_stub', '存根', '留一张存根'], ['darkroom_135', '暗房', '暗房'],
-    ['microfilm', '电影', '一起看电影'], ['mobius_splice', '莫比乌斯', '莫比乌斯']
+    ['mobius_splice', '莫比乌斯', '莫比乌斯']
   ];
   let ctx, root, drawer, list, previousFocus;
   let opened = false, tracks = [], playing = null;
@@ -36,15 +36,28 @@
     .cv-book .cv-audio{height:44px;gap:12px;color:#dfc08d;font-size:13px;letter-spacing:.1em;margin-top:10px;text-align:left}
     .cv-book .cv-audio svg{width:30px;height:30px;fill:none;stroke:currentColor;stroke-width:1;stroke-linejoin:round}
     .cv-book .cv-audio[aria-pressed=false] .cv-pause,.cv-book .cv-audio[aria-pressed=true] .cv-play{display:none}
-    .cv-book .cv-dock{border-top:1px solid #d8c5943d;display:grid;grid-template-columns:repeat(5,minmax(44px,1fr)) minmax(76px,1.5fr);align-items:center;margin-top:auto;padding-top:12px;color:#c5b9a6;letter-spacing:.08em;font-size:13px;line-height:1.6;animation:cv-read .42s .1s backwards}
+    .cv-book .cv-films{display:grid;grid-template-columns:1fr auto;align-items:center;gap:clamp(8px,2.5vw,14px);margin-top:auto;margin-bottom:18px;animation:cv-read .42s .1s backwards}
+    .cv-book .cv-feature{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:76px;border:1px solid #cda86a8c;border-radius:10px;color:#f5e1ba;background:linear-gradient(115deg,#49361f,#2a221a);font-size:clamp(16px,4.2vw,18px);letter-spacing:.09em}
+    .cv-book .cv-feature small{color:#d9c4a0;font-size:12px;letter-spacing:.04em}
+    .cv-book .cv-short{min-height:44px;padding-inline:.8em;border:1px solid #c5aa785c;border-radius:99px;color:#e2d1b4;font-size:clamp(12px,3.2vw,13px);letter-spacing:.02em}
+    .cv-films button{white-space:nowrap;font-variant-numeric:tabular-nums;transition:border-color .25s}
+    .cv-films button:is(:hover,:active){border-color:#dfc08d}
+    .cv-book .cv-dock{border-top:1px solid #d8c5943d;display:grid;grid-template-columns:repeat(4,minmax(44px,1fr)) minmax(76px,1.5fr);align-items:center;padding-top:12px;color:#c5b9a6;letter-spacing:.08em;font-size:13px;line-height:1.6;animation:cv-read .42s .1s backwards}
     .cv-book .cv-dock button{min-height:44px;white-space:nowrap;position:relative;transition:color .22s}
     .cv-book .cv-dock button+button:before{content:'';background:#d8c59435;position:absolute;top:40%;bottom:40%;width:1px;left:0}
     .cv-book .cv-dock [data-open=mobius_splice]{color:#dedad3}
-    @media(max-width:359px){.cv-book .cv-dock{grid-template-columns:repeat(3,1fr);padding-top:5px}.cv-book .cv-dock button:nth-child(4):before{display:none}}
+    @media(max-width:359px){.cv-book .cv-short{padding:.55em 1em}.cv-short span{display:block;font-size:11px;margin-top:2px}}
     .cv-book .cv-dock button:hover,.cv-book .cv-fold:hover{color:#efcf9c}
     @keyframes cv-page-in{from{opacity:.3;transform:translateX(10%)}}
     @keyframes cv-read{from{opacity:0;transform:translateY(-5px)}}
     @media(max-width:560px){.ritual-layer.cv-book:not([hidden]){align-items:flex-end}.cv-book .cv-page{height:auto;max-height:calc(100% - max(28px,env(safe-area-inset-top)));min-height:min(76%,680px);border:0;border-top:1px solid #d2ba8d38;padding-top:24px;animation-name:cv-rise}.cv-book .cv-list{padding-bottom:22px}.cv-book .cv-intro{margin-bottom:22px}}
+    @media(max-height:625px){
+      .cv-book .cv-page{padding-top:12px;padding-bottom:max(10px,env(safe-area-inset-bottom))}
+      .cv-book .cv-intro{margin:6px 0 12px}
+      .cv-book .cv-list{padding-bottom:12px}
+      .cv-book .cv-films{margin-bottom:12px}
+      .cv-book .cv-dock{padding-top:6px}
+    }
     @keyframes cv-rise{from{opacity:.3;transform:translateY(10%)}}
     @media(prefers-reduced-motion:reduce){.cv-book *{animation:none!important}}
   `;
@@ -63,11 +76,19 @@
         <div class="cv-head"><h2>书签伴读</h2><button type="button" class="cv-back">收好书签</button></div>
         <p class="cv-intro">涵，书签按顺序放好了。<br>翻到哪一页，就从哪里听我慢慢说。</p>
         <div class="cv-list"></div>
+        <nav class="cv-films" aria-label="一起看电影">
+          <button type="button" class="cv-feature" data-open="microfilm" aria-haspopup="dialog" aria-controls="filmLayer">
+            <span><span class="film-mark" aria-hidden="true">▶</span> 一起看电影</span> <small>· 纪念微电影（3:20）</small>
+          </button>
+          <button type="button" class="cv-short" data-open="pendant" aria-haspopup="dialog" aria-controls="filmLayer">莫比乌斯彩蛋<span>（0:15）</span></button>
+        </nav>
         <nav class="cv-dock" aria-label="放映厅收藏"></nav>
       </div>`;
     drawer = root.querySelector('.cv-page');
     list = root.querySelector('.cv-list');
     root.querySelector('.cv-back').onclick = () => ctx.nav.closeRitual(name);
+    root.querySelector('.cv-feature').onclick = () => ctx.nav.openMicrofilm('main');
+    root.querySelector('.cv-short').onclick = () => ctx.nav.openMicrofilm('pendant');
     root.addEventListener('click', e => { if (e.target === root) ctx.nav.closeRitual(name); });
     for (const [key, title, label] of dock) {
       const button = document.createElement('button');
@@ -78,8 +99,7 @@
       button.title = label;
       button.onclick = () => {
         ctx.nav.closeRitual(name);
-        if (key === 'microfilm') ctx.nav.openMicrofilm();
-        else ctx.nav.openRitual(key);
+        ctx.nav.openRitual(key);
       };
       root.querySelector('.cv-dock').append(button);
     }
