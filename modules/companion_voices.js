@@ -5,7 +5,7 @@
   const dock = [
     ['light_table', '灯箱', '把照片放到灯下'], ['chongqing_map', '重庆', '走过的重庆'],
     ['electronic_stub', '存根', '留一张存根'], ['darkroom_135', '暗房', '暗房'],
-    ['microfilm', '电影', '一起看电影']
+    ['microfilm', '电影', '一起看电影'], ['mobius_splice', '莫比乌斯', '莫比乌斯']
   ];
   let ctx, root, drawer, list, previousFocus;
   let opened = false, tracks = [], playing = null;
@@ -36,9 +36,11 @@
     .cv-book .cv-audio{height:44px;gap:12px;color:#dfc08d;font-size:13px;letter-spacing:.1em;margin-top:10px;text-align:left}
     .cv-book .cv-audio svg{width:30px;height:30px;fill:none;stroke:currentColor;stroke-width:1;stroke-linejoin:round}
     .cv-book .cv-audio[aria-pressed=false] .cv-pause,.cv-book .cv-audio[aria-pressed=true] .cv-play{display:none}
-    .cv-book .cv-dock{border-top:1px solid #d8c5943d;display:grid;grid-template-columns:repeat(5,1fr);align-items:center;margin-top:auto;padding-top:12px;color:#c5b9a6;letter-spacing:.1em;font-size:13px;line-height:1.6}
-    .cv-book .cv-dock button{min-height:44px;white-space:nowrap;position:relative}
-    .cv-book .cv-dock button+button:before{content:'';background:#d8c59435;position:absolute;top:40%;bottom:40%;width:1px;left:0} 
+    .cv-book .cv-dock{border-top:1px solid #d8c5943d;display:grid;grid-template-columns:repeat(5,minmax(44px,1fr)) minmax(76px,1.5fr);align-items:center;margin-top:auto;padding-top:12px;color:#c5b9a6;letter-spacing:.08em;font-size:13px;line-height:1.6;animation:cv-read .42s .1s backwards}
+    .cv-book .cv-dock button{min-height:44px;white-space:nowrap;position:relative;transition:color .22s}
+    .cv-book .cv-dock button+button:before{content:'';background:#d8c59435;position:absolute;top:40%;bottom:40%;width:1px;left:0}
+    .cv-book .cv-dock [data-open=mobius_splice]{color:#dedad3}
+    @media(max-width:359px){.cv-book .cv-dock{grid-template-columns:repeat(3,1fr);padding-top:5px}.cv-book .cv-dock button:nth-child(4):before{display:none}}
     .cv-book .cv-dock button:hover,.cv-book .cv-fold:hover{color:#efcf9c}
     @keyframes cv-page-in{from{opacity:.3;transform:translateX(10%)}}
     @keyframes cv-read{from{opacity:0;transform:translateY(-5px)}}

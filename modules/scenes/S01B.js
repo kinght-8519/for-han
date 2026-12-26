@@ -58,7 +58,7 @@
       glowCanvas.style.maskImage='linear-gradient(transparent 90%,black 96%,transparent)';
     }
     let p=0,time=0,timer=0,energy=0,animation=null,dirty=true,dead=false,down=false;
-    let fitX=1,fitY=1;
+    let fitX=1,fitY=1,breakTime=-2;
     const ink=new Float32Array(4);
     const grains=Array.from({length:27},(_,i)=>({x:S.hash1(82+i),t:S.hash1(i+730),s:S.hash1(i+372)}));
     function resize(w,h,dpr=window.devicePixelRatio) {
@@ -141,14 +141,22 @@
         fx.stroke();
       }
       if (!reduced.matches) {
-        // 曝光余辉只沿外侧片孔和格缝通过，不扫过五官。
-        const x=54+918*ease(phase), flash=Math.exp(-Math.pow((phase-.36)*6,2));
-        const beam=fx.createLinearGradient(x-170,0,x+170,0);
-        beam.addColorStop(0,'#ffe7b000'); beam.addColorStop(.5,'#fff9de'); beam.addColorStop(1,'#ffe7b000');
-        fx.fillStyle=beam; fx.globalCompositeOperation='lighter'; fx.globalAlpha=.42*a;
-        fx.fillRect(54,top-3,918,12);
-        if (i<3) fx.fillRect(54,bottom-10,918,13);
-        fx.globalAlpha=.13*flash; fx.fillStyle='#ffe2b3'; fx.fillRect(54,top,88,depth); fx.fillRect(906,top,66,depth);
+        // 片门内先有琥珀色散射，乳剂压黑时沿格缝留一道短暂的白芯。
+        const x=54+918*ease(phase), flash=a*Math.exp(-(((phase-.46)*4.9)**2));
+        fx.beginPath(); fx.rect(0,cuts[i],1024,cuts[i+1]-cuts[i]); fx.clip();
+        fx.globalCompositeOperation='screen';
+        for (const side of [-1,1]) {
+          const cx=513+side*475,cy=top+depth*(side<0?.24:.7);
+          const glow=fx.createRadialGradient(cx,cy,0,cx,cy,290);
+          glow.addColorStop(0,'#fff3bf'); glow.addColorStop(.31,'#ffbe6899'); glow.addColorStop(1,'#fe6e3500');
+          fx.fillStyle=glow; fx.globalAlpha=flash*(side<0?.46:.29); fx.fillRect(0,top-6,1024,depth+12);
+        }
+        for (const y of i===3?[top]:[top,bottom]) {
+          fx.save(); fx.translate(x,y); fx.scale(1,.16);
+          const halo=fx.createRadialGradient(0,0,0,0,0,226);
+          halo.addColorStop(0,'#fffcdf'); halo.addColorStop(.19,'#ffd481ae'); halo.addColorStop(1,'#ff9c4900');
+          fx.fillStyle=halo; fx.globalAlpha=.64*a; fx.fillRect(-226,-226,452,452); fx.restore();
+        }
       }
       fx.restore();
     }
@@ -156,23 +164,33 @@
     function emboss() {
       const light=ease((p-.798)/.17);
       if (!light || !valid(artImg)) return;
-      const strength=light*(.55+.44*Math.sin(Math.PI*sat((p-.72)/.28)));
+      const elapsed=time-breakTime;
+      const impact=reduced.matches?0:Math.exp(-elapsed*5)*ease((p-.853)/.03);
+      const strength=light*(.55+.44*Math.sin(Math.PI*sat((p-.72)/.28))+.31*impact);
       fx.save();
       const glow=fx.createRadialGradient(466,1450,0,466,1450,317);
       glow.addColorStop(0,'#ffc465'); glow.addColorStop(1,'#ffcc7700');
       fx.globalAlpha=.135*strength; fx.fillStyle=glow; fx.fillRect(164,1350,620,186);
-      if (p>.8) {
-        fx.save(); fx.globalAlpha=.19*strength; fx.translate(4,7); fx.lineWidth=7; fx.strokeStyle='#724723'; fx.stroke(hooves);
-        fx.translate(-6,-9); fx.globalAlpha=.72*strength; fx.lineWidth=2.6; fx.strokeStyle='#fff1c8'; fx.stroke(hooves); fx.restore();
+      // 压痕两侧明暗相反，马蹄冲出时纸面稍抬，宽影先落回去。
+      fx.lineJoin=fx.lineCap='round';
+      for (const [x,y,w,a,color] of [[5,8+6*impact,15,.058,'#563727'],[3,4,6,.17,'#523224'],
+        [1,1,2,.29,'#4a3024'],[-1.5,-1.8,2.3,.69,'#fff6dc']]) {
+        fx.save(); fx.translate(x,y); fx.globalAlpha=a*strength; fx.lineWidth=w;
+        fx.strokeStyle=color; fx.stroke(hooves); fx.restore();
       }
-      for (const item of grains) {
-        const z=(item.t+time*(.047+item.s*.095))%1;
-        const x=176+item.x*551+Math.sin(z*7+item.t*19)*17,y=1537-z*(110+111*item.s);
+      if (!reduced.matches) for (let i=0;i<grains.length;i++) {
+        const item=grains[i], burst=i<16;
+        // 破框粉尘只喷一次，较重的碎屑先落，余下几粒在纸边慢慢浮动。
+        const z=burst?(elapsed-item.t*.11)/(.69+.56*item.s):(item.t+time*(.047+item.s*.095))%1;
+        if (z<=0 || z>=1) continue;
+        const x=burst?224+430*item.x+(item.x-.5)*238*z:176+item.x*551+Math.sin(z*7+item.t*19)*17;
+        const y=burst?1426+36*item.t-(147+142*item.s)*z+238*z*z:1537-z*(110+111*item.s);
         if (x>560 && y<1375) continue;
-        const r=.9+item.s*2.1;
-        fx.globalAlpha=Math.sin(z*Math.PI)*light*(.36+.52*item.s);
-        fx.fillStyle=item.s>.58?'#ca8f39':'#ffde92';
+        const r=1+item.s*2.2;
+        fx.globalAlpha=Math.sin(z*Math.PI)*light*(.4+.53*item.s);
+        fx.fillStyle=item.s>.58?'#ba792a':'#ffce73';
         fx.beginPath(); fx.ellipse(x,y,r,.64*r,z*4,0,Math.PI*2); fx.fill();
+        fx.fillStyle='#fff8cb'; fx.fillRect(x-r*.6,y-1,r,1.2);
       }
       fx.restore();
     }
@@ -197,6 +215,8 @@
     }
     function commit(v) {
       if (p===v) return;
+      if (v<.853) breakTime=-2;
+      else if (p<.853 && !reduced.matches) breakTime=time;
       energy=Math.min(1,energy+Math.abs(v-p)*10); p=v; dirty=true;
     }
     function setProgress(v) { animation=null; if (Number.isFinite(v)) commit(sat(v)); }

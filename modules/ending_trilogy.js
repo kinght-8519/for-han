@@ -60,18 +60,6 @@
     .et-screen .et-house { font-size:clamp(23px,6.2vw,36px); letter-spacing:.18em; padding-left:.55em; --at:1.1s; }
     .et-screen .et-signature { letter-spacing:.15em; font-size:clamp(13px,3.5vw,17px); color:#736656;
       margin:.55em 0 clamp(12px,3.4vh,38px); line-height:1.5; --at:1.45s; }
-    .et-screen .et-splice { display:flex; flex-direction:column; align-items:center; flex:none;
-      font:400 clamp(13px,3.33vw,16px)/1.9 var(--font-serif); letter-spacing:.015em;
-      color:#554f48; margin-bottom:clamp(8px,2.8vh,30px); animation:et-doors 1.12s 2s both; }
-    .et-splice svg { display:block; height:clamp(54px,9vh,84px); margin-bottom:.45em;
-      filter:drop-shadow(0 1px .5px #5d574822); transition:transform .7s ease; }
-    .et-splice .et-glint { transform-origin:120px 19px; animation:et-glint 5.6s 2.7s ease-in-out infinite; }
-    @keyframes et-glint { 0%,40%,100% { opacity:.55; transform:scale(.78) } 13% { opacity:1; transform:scale(1.3) } }
-    .et-splice .et-note { text-wrap:balance; line-break:strict; }
-    .et-splice .et-link { display:flex; align-items:center; height:44px; font-size:.94em; letter-spacing:.15em;
-      color:#575e66; text-decoration:underline; text-decoration-color:#939ca685; text-underline-offset:.48em; }
-    .et-splice:focus-visible { outline:1px solid #817768; outline-offset:3px; }
-    @media (hover:hover) { .et-splice:hover svg { transform:translateY(-2px) scale(1.06); } }
     .et-screen .et-exits { display:flex; flex-direction:column; align-items:center; color:#534b40;
       animation:et-doors .98s 2.5s both; }
     .et-exits::before { content:''; width:32px; height:1px; background:#b5a78f; margin-bottom:.75em; }
@@ -94,8 +82,6 @@
     @media(max-height:560px) {
       [data-stage="4"] .et-screen { overflow-y:auto; justify-content:safe center; }
       .et-screen .et-signature { margin:0 0 6px; }
-      .et-screen .et-splice { font-size:13px; margin:0; }
-      .et-splice svg { height:44px; margin:0; }
       .et-screen .et-exits { display:grid; grid-template-columns:repeat(2,1fr); }
       .et-exits::before { display:none; }
     }
@@ -245,7 +231,8 @@
 
   function silverMark() {
     const m=ctx.data.mobiusMark;
-    return `<svg viewBox="0 0 240 194" fill="none" aria-hidden="true">
+    const stones=ctx.ticket.gemCenters.map(([x,y])=>`<circle cx="${x}" cy="${y}" r="2.8"/>`).join('');
+    return `<svg viewBox="28 -4 176 202" fill="none" aria-hidden="true" focusable="false">
       <defs>
         <linearGradient id="et-foil" x1="0" y1="0" x2="1" y2=".5">
           <stop stop-color="#505a64"/><stop offset=".15" stop-color="#f9fcff"/><stop offset=".29" stop-color="#969ea6"/>
@@ -256,22 +243,29 @@
           <stop stop-color="#8b9198"/><stop offset=".42" stop-color="#f8fcff"/><stop offset=".69" stop-color="#7b828b"/>
           <stop offset=".9" stop-color="#d8dfe5"/><stop offset="1" stop-color="#6a727b"/>
         </linearGradient>
+        <linearGradient id="et-bail" gradientUnits="userSpaceOnUse" x1="133" y1="67" x2="150" y2="75.2">
+          <stop stop-color="#636673"/><stop offset=".12" stop-color="#e7eaf1"/>
+          <stop offset=".35" stop-color="#717986"/><stop offset=".66" stop-color="#505664"/>
+          <stop offset=".9" stop-color="#f9fbff"/><stop offset="1" stop-color="#858b98"/>
+        </linearGradient>
       </defs>
-      <g stroke="#525e6cb3" stroke-width="1.65" stroke-linejoin="round">
+      <g stroke="#525e6cb3" stroke-width="1.4" stroke-linejoin="round">
         <path d="${m.left}" fill="url(#et-foil)"/><path d="${m.right}" fill="url(#et-fold)"/>
-        <path d="${m.bevel}" fill="#66717d" stroke="none"/><path d="${m.rim}" stroke="white" stroke-width="1.8"/>
-        <path d="${m.clasp}" fill="url(#et-foil)"/>
+        <path d="${m.bevel}" fill="url(#et-fold)" stroke="none"/><path d="${m.rim}" stroke="white" stroke-width="1.8"/>
+        <path d="${m.clasp}" fill="url(#et-bail)"/>
       </g>
-      <path d="M120 16V47" stroke="#f7fcff" stroke-width="5" stroke-dasharray="4 2"/>
-      <path class="et-glint" d="${m.flare}" fill="#fff" stroke="#ecf8ff" stroke-width="1.8"/>
+      <g fill="#fff" stroke="#c4d7eb" stroke-width=".5">${stones}</g>
+      <path class="et-glint" d="${m.flare}" fill="#fff" stroke="#ecf8ff" stroke-width="1.2"/>
     </svg>`;
   }
 
   function lights() {
     const copy=ctx.data.mobiusCopy;
     screen.innerHTML=`<p class="et-house et-in">场灯亮了。</p><p class="et-signature et-in">致 涵 · 2026.12.27</p>
-      <button type="button" class="et-splice" data-exit="mobius_splice" inert>
-        ${silverMark()}<span class="et-note">${copy.line}</span><span class="et-link">${copy.entry}</span>
+      <button type="button" class="et-splice" data-exit="mobius_splice" aria-haspopup="dialog"
+              aria-labelledby="et-entry" aria-describedby="et-invitation" inert>
+        ${silverMark()}<span class="et-note" id="et-invitation">${copy.line.replace('，','，<br>')}</span>
+        <span class="et-link" id="et-entry">${copy.entry}</span>
       </button>
       <div class="et-exits" inert>
         <button type="button" data-exit="electronic_stub">留一张存根</button>

@@ -32,12 +32,15 @@
     float fluff=vnoise(pt*vec2(.21,.66))-.5;
     float cut=d+fibre*2.1+fluff*3.7;
     float ridge=exp(-abs(d-3.)*.28);
-    float shade=exp(-abs(shadow+6.)*.075);
-    a*=1.-.26*shade-.13*exp(-abs(d+1.)*.19);
-    a+=vec3(1.,.61,.26)*.08*exp(-abs(d+10.)*.056);
-    vec3 pulp=vec3(.966,.936,.867)*(1.+fluff*.135+fibre*.084);
+    // 斜照的软投影随上方纸沿，接触阴影只贴着当地纤维根部。
+    float castShade=exp(-abs(shadow+15.)*.063)*smoothstep(-62.,-36.,d);
+    float contact=exp(-abs(cut+9.)*.26);
+    float thread=smoothstep(.31,.65,fibre+fluff*.65)*exp(-abs(d+9.)*.15);
+    a*=1.-.23*castShade-.29*contact;
+    a+=vec3(1.,.68,.32)*(.075*castShade+.41*thread);
+    vec3 pulp=vec3(.964,.927,.85)*(1.+fluff*.135+fibre*.084);
     vec3 c=mix(a,pulp*vec3(.74,.69,.60),smoothstep(-9.,-7.7,cut));
-    c=mix(c,pulp,smoothstep(-6.,-4.7,cut-2.*fibre));
+    c=mix(c,pulp+vec3(.14,.075,.022)*(.5+fibre),smoothstep(-6.,-4.7,cut-2.*fibre));
     c=mix(c,b,smoothstep(2.8,4.4,cut+fluff));
     return c+vec3(1.,.92,.72)*ridge*.15-b*.085*exp(-abs(d-9.)*.26);
   }
@@ -139,23 +142,27 @@
     }
     function cut2D(curve, alpha) {
       if (!alpha) return;
-      const line = new Path2D(), pulp = new Path2D();
+      const line = new Path2D(), pulp = new Path2D(), loose = new Path2D();
       const stride = Math.min(3,Math.max(1,Math.floor(rows/base.height)));
       for (let i = 0; i < rows; i += stride) {
         const x = curve[i]*1024, n = fibre[i];
         line.lineTo(x,i);
-        if (i % 3 === 0) { pulp.moveTo(x+1,i); pulp.quadraticCurveTo(x-6,i-1,x-5-10*n,i+5*n-1); }
+        if (i % 3 === 0) {
+          pulp.moveTo(x+1,i); pulp.quadraticCurveTo(x-6,i-1,x-5-10*n,i+5*n-1);
+          if (n>.7) { loose.moveTo(x-3,i); loose.quadraticCurveTo(x-13,i-4,x-19*n,i+fibre[i>>1]*9-3); }
+        }
       }
       line.lineTo(curve[rows-1]*1024,rows);
       const sheet = new Path2D(line);
       sheet.lineTo(-2,rows); sheet.lineTo(-2,0); sheet.closePath();
       c.save(); c.globalAlpha = alpha; c.clip(sheet); c.drawImage(artImg,0,0,1024,rows); c.restore();
       c.save(); c.globalAlpha = alpha; c.lineJoin = 'round';
-      for (const [dx,width,color] of [[-10,30,'#44230d1d'],[-8,22,'#4e261329'],[-5,16,'#44210a41'],
-          [-2,12,'#b6a488'],[-1,9,'#ede4d3'],[2,2,'#fffaf0'],[7,3,'#381a0718']]) {
-        c.save(); c.translate(dx,0); c.strokeStyle = color; c.lineWidth = width; c.stroke(line); c.restore();
+      for (const [dx,dy,width,color] of [[-15,6,41,'#45251412'],[-15,6,23,'#52260e1b'],[-10,1,11,'#34160629'],
+          [-9,0,5,'#3519033e'],[-2,0,12,'#b6a488'],[-1,0,9,'#f3e7d1'],[2,0,2,'#fffaf0'],[7,0,3,'#381a0718']]) {
+        c.save(); c.translate(dx,dy); c.strokeStyle = color; c.lineWidth = width; c.stroke(line); c.restore();
       }
-      c.strokeStyle = '#fff7e7da'; c.lineWidth = 1.12; c.stroke(pulp); c.restore();
+      c.strokeStyle = '#fff7e7da'; c.lineWidth = 1.12; c.stroke(pulp);
+      c.globalCompositeOperation='screen'; c.strokeStyle='#ffc3698f'; c.lineWidth=2.6; c.stroke(loose); c.restore();
     }
     function drawCanvas() {
       c.fillStyle = '#ebe5d9'; c.fillRect(0,0,1024,rows);
@@ -202,16 +209,33 @@
       for (let i=0; i<32; i++) {
         k.fillStyle = i%4 ? '#95764c' : '#f5d99c'; k.fillRect(-.8,-43,1.6,i%4 ? 2 : 4); k.rotate(TAU/32);
       }
-      const dial=TAU*(p+Math.max(-.014,Math.min(.014,velocity*.008)));
+      const dial=TAU*p+twist;
       k.save(); k.rotate(dial); k.fillStyle = '#ad8048';
       for (let i=0; i<24; i++) { k.fillRect(-3,-37,6,6); k.rotate(TAU/24); }
       k.restore();
       const brass = k.createRadialGradient(-13,-15,1,0,0,35);
       ['#fff2bf','#ddb26f','#a2733e','#e6bf83','#6b401f'].forEach((s,i)=>brass.addColorStop(i/4,s));
-      ring(34,brass); ring(30,'#79502c',1.4); ring(28,'#f8e2a6',1);
-      for (let i=0;i<15;i++) ring(7+i*1.35,'#56300e3b',.65);
-      k.rotate(dial); k.fillStyle='#634124'; k.fillRect(-2,-23,4,24);
-      ring(7,'#62411d'); ring(5,brass); k.translate(0,-21); ring(9,'#603918'); ring(7,brass); k.restore();
+      ring(34,brass);
+      // 车削纹随轮盘转动；窗光留在左上，偏心轴只让反光窄带轻轻摆动。
+      if (k.createConicGradient) {
+        const sheen=k.createConicGradient(-2.48+.26*Math.sin(dial)+twist,0,0);
+        for (const [at,color] of [[0,'#fff3c9'],[.046,'#f1ca86'],[.2,'#885634'],[.31,'#c89455'],
+          [.46,'#ffe8ac'],[.49,'#fff5cc'],[.58,'#d1a569'],[.73,'#88512d'],[.92,'#e2b575'],[1,'#fff3c9']])
+          sheen.addColorStop(at,color);
+        ring(31,sheen);
+      }
+      ring(30,'#79502c',1.4); ring(28,'#f8e2a6',1);
+      k.save(); k.rotate(dial);
+      for (let i=0;i<23;i++) {
+        k.rotate(fibre[57+i]*TAU);
+        ring(7+i*.9,i%2?'#60361855':'#fff5bc66',.7,1.1+fibre[i]*4.9);
+      }
+      k.fillStyle='#54341d'; k.fillRect(-2.7,-23,5.4,24); k.fillStyle='#ffdb91'; k.fillRect(-2,-23,1.4,24);
+      k.restore(); ring(7,'#62411d'); ring(5,brass);
+      k.translate(21*Math.sin(dial),-21*Math.cos(dial));
+      const stud=k.createRadialGradient(-3,-4,.4,0,0,8);
+      stud.addColorStop(0,'#fffde0'); stud.addColorStop(.52,'#edbe77'); stud.addColorStop(1,'#895225');
+      ring(9,'#603918'); ring(7.5,stud); k.restore();
     }
     function commit(v) {
       v = sat(v); if (v === p || !Number.isFinite(v)) return;
@@ -219,18 +243,34 @@
     }
     // 精确积分临界阻尼；限位不反弹。音梳按齿发声，反向经过齿顶留一点回差。
     let goal=null,velocity=0,tooth=0;
+    // 仅给把手一枚扭簧，纸面进度和音梳不会越过限位或重复触齿。
+    let twist=0,spin=0,knobDirty=false;
+    function settle(dt) {
+      if (!twist && !spin) return;
+      knobDirty=true;
+      const e=Math.exp(-15*dt), s=Math.sin(27*dt)/27, c=Math.cos(27*dt);
+      const x=e*(twist*c+(spin+15*twist)*s);
+      spin=e*(spin*c-(954*twist+15*spin)*s); twist=x;
+      if (reduced.matches || (Math.abs(twist)<.0008 && Math.abs(spin)<.02)) twist=spin=0;
+    }
     function stopWheel() { if (goal!==null) dirty=true; goal=null; velocity=0; }
     function turn(delta) {
       animation=null;
       if (goal===null) tooth=Math.round(p*16);
-      goal=sat((goal??p)+delta/TAU);
+      const old=goal??p;
+      goal=sat(old+delta/TAU);
+      if (!reduced.matches) spin=Math.max(-4,Math.min(4,spin+(goal-old)*53));
       if (goal>1-1e-7) goal=1; else if (goal<1e-7) goal=0;
       if (Math.abs(goal*16-tooth)>.56) {
         tooth=Math.round(goal*16); audio.playMusicBoxNote(tooth);
       }
       if (reduced.matches) { commit(goal); stopWheel(); }
     }
-    function setProgress(v) { animation=null; stopWheel(); commit(v); }
+    function setProgress(v) {
+      animation=null; stopWheel();
+      if (twist || spin) { twist=spin=0; knobDirty=true; }
+      commit(v);
+    }
     function setPointer(x,y,down) {
       if (!down) { drag = null; return; }
       ui.reportUserActivity(); animation = null;
@@ -309,7 +349,7 @@
     function getState() { return {progress:p,energy,phase:p===1?'白马':p?'撕纸':'木马',renderBackend:gpu?'webgl2':'canvas2d'}; }
     function update(dt) {
       if (dead) return;
-      age+=dt; energy*=Math.exp(-7*dt);
+      age+=dt; energy*=Math.exp(-7*dt); settle(dt);
       if (goal!==null) {
         const k=42, e=Math.exp(-k*dt), d=p-goal, a=velocity+k*d;
         velocity=(velocity-k*a*dt)*e;
@@ -327,8 +367,8 @@
       if (dirty) {
         if (p>0) profile();
         if (gpu) drawGL(); else drawCanvas();
-        drawKnob();
       }
+      if (dirty || knobDirty) { drawKnob(); knobDirty=false; }
       if (dirty || (p && !reduced.matches)) {
         lights();
         if (!gpu) {

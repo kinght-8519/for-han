@@ -1,330 +1,611 @@
 (() => {
   'use strict';
 
-  const name='mobius_splice', PI=Math.PI;
-  const clamp=x=>Math.max(0,Math.min(1,x));
-  const ease=x=>x*x*(3-2*x);
-  const ramp=(from,to,x)=>ease(clamp((x-from)/(to-from)));
+  const name='mobius_splice', M=window.__MOBIUS_ENGINE__=window.__MOBIUS_ENGINE__ || {};
+  const stops={wall:.24,ribbon:.48,flow:.68,pendant:1}, duration=11.5;
+  const local=location.protocol==='file:';
+  const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
+  const span=(a,b,t)=>clamp((t-a)/(b-a));
+  const smooth=(a,b,t)=>{ const u=span(a,b,t); return u*u*(3-2*u); };
+  const phaseAt=t=>t<.28?'wall':t<.54?'ribbon':t<.84?'flow':'pendant';
   const css=`
-    [data-ritual="mobius_splice"] { background:radial-gradient(ellipse at 50% 42%,#1c1a19 0,#101012 44%,#09090b 82%);
-      color:var(--ivory); text-align:center; user-select:none; -webkit-user-select:none; }
-    .ms-room { position:absolute; inset:max(12px,env(safe-area-inset-top)) 0 max(12px,env(safe-area-inset-bottom));
-      display:grid; grid-template-rows:minmax(0,1fr) auto; justify-items:center; font-family:var(--font-serif); }
-    .ms-room .ms-table { width:min(100%,calc(var(--vh) * .92),850px); align-self:center; min-width:0; }
-    .ms-room [data-splice] { position:relative; display:block; width:100%; cursor:grab; touch-action:none; outline-offset:-4px; }
-    .ms-room [data-splice]:active { cursor:grabbing; }
-    .ms-room [data-splice][aria-disabled=true] { cursor:default; }
-    .ms-room canvas { display:block; width:100%; height:auto; aspect-ratio:1000/680; pointer-events:none; }
-    .ms-labels { position:absolute; top:81%; left:0; width:100%; display:flex; justify-content:space-between;
-      font:400 clamp(11px,2.96vw,14px)/1.5 var(--font-serif); font-variant-numeric:tabular-nums; color:#c8bba7;
-      letter-spacing:.075em; pointer-events:none; }
-    .ms-labels span { width:44%; }
-    .ms-text { position:relative; min-height:7.1em; margin:0 12px; font-size:clamp(13px,3.52vw,17px);
-      letter-spacing:.045em; line-height:2.05; line-break:strict; text-wrap:balance; }
-    .ms-text p { margin:0; }
-    .ms-text .ms-hint { position:absolute; inset:1em 0 auto; font:inherit; letter-spacing:.15em; color:#ded3c2;
-      padding:.7em 0; margin:auto; width:fit-content; }
-    .ms-hint::before,.ms-hint::after { content:''; display:inline-block; width:1.25em; height:1px;
-      margin:0 .9em; vertical-align:middle; background:linear-gradient(to right,transparent,#b1a087); }
-    .ms-hint::after { transform:scaleX(-1); }
-    .ms-joined { font-size:clamp(13px,3.33vw,17px); letter-spacing:.02em; }
-    .ms-joined p+p { margin-top:.58em; }
-    .ms-joined span { display:inline-block; }
-    .ms-room nav { display:flex; align-items:center; padding-bottom:clamp(0px,3vh,30px); color:#b6b1a9;
-      font-size:clamp(13px,3.3vw,15px); }
-    .ms-room nav::after { content:''; order:1; background:#beb5a952; width:1px; height:11px; }
-    .ms-room nav button { padding:0 1.5em; min-height:44px; letter-spacing:.11em; }
-    .ms-room [data-replay] { order:2; }
-    .ms-room button:hover { color:#fff; }
-    @media(max-height:540px) {
-      .ms-room .ms-table { width:min(100%,calc(var(--vh) * .78)); }
-      .ms-room nav { padding:0; }
-      .ms-room .ms-text { font-size:12px; min-height:5.8em; margin:0; line-height:1.55; }
-      .ms-room .ms-labels { font-size:10px; letter-spacing:0; }
+    [data-ritual="mobius_splice"] { background:#09090b; text-align:center; user-select:none; -webkit-user-select:none; }
+    .ms-stage { position:absolute; inset:0; color:var(--ivory); font-family:var(--font-serif);
+      background:radial-gradient(ellipse 68% 66% at 50% 39%,#252630,#16171d 45%,#0c0c10 74%,#08080a); }
+    .ms-field,.ms-field canvas,.ms-veil { position:absolute; inset:0; width:100%; height:100%; display:block; }
+    .ms-field { outline-offset:-5px; touch-action:none; -webkit-touch-callout:none; -webkit-tap-highlight-color:transparent; }
+    .ms-field canvas,.ms-veil,.ms-poem { pointer-events:none; }
+    [data-spliced="1"] .ms-field { cursor:grab; }
+    [data-spliced="1"] .ms-field:active { cursor:grabbing; }
+    .ms-veil { background:linear-gradient(transparent 48%,#08070847 63%,#080708df 90%,#080708f2); }
+    .ms-poem { position:absolute; width:100%; padding:0 10px; left:0; font-size:clamp(13px,3.55vw,17px);
+      line-height:1.94; letter-spacing:.06em; text-wrap:balance; text-shadow:0 1px 7px #08080add; }
+    [data-ritual="mobius_splice"]:not([data-phase]) .ms-poem { visibility:hidden; }
+    .ms-poem p { margin:0; }
+    .ms-poem p:nth-child(-n+2) { text-shadow:0 1px #08080a; will-change:opacity; }
+    .ms-veil { will-change:opacity; }
+    .ms-poem .ms-last { color:#ecd6b1; font-size:1.13em; letter-spacing:.17em; text-indent:.17em; margin-top:.17em; }
+    .ms-poem .ms-place { color:#f3d9ad; font-variant-numeric:tabular-nums; letter-spacing:.08em; }
+    .ms-foot { position:absolute; bottom:env(safe-area-inset-bottom,0px); left:50%; transform:translateX(-50%);
+      width:min(92%,500px); font-size:clamp(12px,3.33vw,14px); color:#bcb6ac; }
+    .ms-foot button,.ms-print button { min-height:42px; letter-spacing:.09em; }
+    .ms-foot button:hover,.ms-print button:hover { color:white; }
+    .ms-foot nav { display:flex; align-items:center; justify-content:center; white-space:nowrap; }
+    .ms-foot nav button { padding:0 clamp(8px,3.5vw,23px); }
+    .ms-foot nav i { width:1px; height:10px; background:#e5d2ba3d; }
+    .ms-save { color:#e6cfac; padding:0 16px; }
+    .ms-save svg { width:15px; height:15px; vertical-align:-.19em; margin-right:.65em; }
+    .ms-rail { width:min(100%,410px); margin:auto; height:40px; position:relative; display:flex; align-items:center; transition:opacity .6s; }
+    .ms-rail button { width:38px; display:grid; place-items:center; flex-shrink:0; }
+    .ms-rail button::before { content:''; width:7px; height:10px; border-inline:2px solid currentColor; }
+    .ms-rail button[aria-label="接着看"]::before { border:6px solid transparent; border-left:9px solid currentColor; width:0; height:0; }
+    .ms-rail::before,.ms-rail::after { content:''; position:absolute; left:38px; right:12px; height:1px; background:#fff4df45; pointer-events:none; }
+    .ms-rail::after { background:#e7cda0; transform-origin:left; transform:scaleX(var(--ms-pos,0)); will-change:transform; }
+    .ms-rail input { position:relative; z-index:1; width:100%; min-width:0; height:40px; appearance:none; -webkit-appearance:none; cursor:ew-resize;
+      margin:0 12px 0 0; padding:0; touch-action:none; background:transparent; }
+    .ms-rail input::-webkit-slider-thumb { appearance:none; width:7px; height:7px; border-radius:50%; background:#ffe5bb; }
+    .ms-rail input::-moz-range-thumb { width:7px; height:7px; border:none; border-radius:50%; background:#ffe5bb; }
+    .ms-rail input:focus-visible { outline:1px solid var(--gold); }
+    .ms-foot .ms-tools .ms-help { display:block; line-height:26px; font-size:.92em; color:#b5b1a9; letter-spacing:.09em; }
+    .ms-rest:not(:focus-within):not(:active) { opacity:.14; }
+    .ms-rest button { visibility:hidden; }
+    .ms-rest input::-webkit-slider-thumb { width:7px; height:3px; box-shadow:none; }
+    .ms-rest:focus-within,.ms-rest:active { transition:none; }
+    .ms-arrive { animation:ms-arrive .8s ease-out; }
+    @keyframes ms-arrive { from { opacity:0; transform:translateY(4px) } to { opacity:1; transform:none } }
+    .ms-print { position:absolute; inset:0; background:#070709f7; padding:max(12px,env(safe-area-inset-top)) 10px max(9px,env(safe-area-inset-bottom));
+      display:grid; grid-template-rows:minmax(0,1fr) auto auto; justify-items:center; align-items:center; gap:8px; color:var(--ivory); }
+    .ms-print img { display:block; width:auto; height:auto; max-width:100%; max-height:100%; object-fit:contain; user-select:auto; -webkit-user-select:auto; -webkit-touch-callout:default; }
+    .ms-print span { font-size:13px; letter-spacing:.12em; color:var(--ash); }
+    .ms-print button { font-size:14px; padding:0 2em; }
+    @media (max-height:590px) {
+      .ms-foot button { min-height:35px; } .ms-rail,.ms-rail input { height:35px; }
+      .ms-poem { font-size:12px; line-height:1.55; } .ms-foot { font-size:12px; }
     }
-    @media(max-width:350px),(max-height:430px) {
-      .ms-hint::before,.ms-hint::after { display:none; }
-      .ms-room .ms-hint { letter-spacing:.05em; }
+    @media (max-height:490px) and (orientation:landscape) {
+      .ms-foot { width:min(96%,670px); } .ms-tools { display:flex; justify-content:center; align-items:center; }
+      .ms-foot .ms-tools .ms-help { display:none; } .ms-foot nav button { padding:0 11px; } .ms-save { padding:0 12px; }
     }
+    @media (prefers-reduced-motion:reduce) { .ms-rail { transition:none; } .ms-arrive { animation:none; } }
   `;
 
-  let ctx,root,canvas,g,button,hint,labels,words,mark,observer;
-  let run=0,raf=0,chime=0,drag,motion,progress,joined,quiet,films=[];
-  const gradient=(p,colors)=>{
-    colors.forEach((color,i)=>p.addColorStop(i/(colors.length-1),color)); return p;
-  };
-
-  // 每端按 40 × 35 毫米制成一格离屏底片，照片等比装入，双边各八孔。
-  function negative(i,img) {
-    const c=document.createElement('canvas'); c.width=960; c.height=840;
-    const f=c.getContext('2d'); f.scale(24,24);
-    f.fillStyle=gradient(f.createLinearGradient(0,0,36,35),['#997451','#40302a','#251e1b','#73523b','#38281f']);
-    f.fillRect(0,0,40,35);
-    f.fillStyle='#130f0f'; f.fillRect(1.6,5.5,36.8,24);
-    if (img) {
-      const k=Math.min(36.8/img.naturalWidth,24/img.naturalHeight),w=img.naturalWidth*k,h=img.naturalHeight*k;
-      f.imageSmoothingQuality='high'; f.drawImage(img,20-w/2,17.5-h/2,w,h);
-      f.fillStyle=gradient(f.createLinearGradient(0,5.5,0,29.5),['#ffd7a11f','#fff0','#130c0b29']);
-      f.fillRect(1.6,5.5,36.8,24);
-    }
-    f.strokeStyle='#ffda9f85'; f.lineWidth=.08; f.strokeRect(1.6,5.5,36.8,24);
-    f.fillStyle='#ffda9f'; f.font='1.06px monospace';
-    f.fillText(i?'13  ◂':'01  ▸',2.2,1.36); f.fillText('35 mm',34,1.36);
-    f.fillText(i?'13A':'01A',33.8,34.55);
-    for (let k=0;k<40;k++) f.fillRect(2.2+k*.2,33.8,k%3 ? .06 : .15,.75);
-    for (let k=0;k<8;k++) for (const y of [3.18,31.82]) {
-      f.beginPath();
-      const x=1.98+4.75*k;
-      if (f.roundRect) f.roundRect(x,y-.99,2.79,1.98,.44); else f.rect(x,y-.99,2.79,1.98);
-      f.strokeStyle='#edc18d'; f.lineWidth=.115; f.stroke();
-      f.globalCompositeOperation='destination-out'; f.fill(); f.globalCompositeOperation='source-over';
-    }
-    return c;
-  }
-
-  // 从接片点沿两段胶片各走 u。先绕长轴翻转，再把中线卷成半椭圆。
-  // 两端在 u=0 的滚转角差为 πp；p=1 时接片点两条边互换，远端同向相接。
-  function section(side,u,p,bend) {
-    const a=PI*bend*u, sin=Math.sin(a),cos=Math.cos(a);
-    const x=side*(92*(1-p)+(1-bend)*376*u+bend*282*sin);
-    const y=-180*bend*cos;
-    const angle=PI*p*(side>0 ? 1-.41*u*u : .59*u*u*u);
-    const h=164.5*(1-bend)+17*bend;
-    const r=h*Math.cos(angle),z=h*Math.sin(angle);
-    const project=k=>{
-      const scale=1550/(1550-k*z);
-      return [(x-side*k*r*sin)*scale,(y+k*r*cos)*scale];
-    };
-    return [project(-1),project(1)];
-  }
-
-  // 用两个仿射三角形铺一段投影梯形，沿公共边多铺约半个像素，避免亚像素亮缝。
-  function triangle(img,sx,sw,a,b,c,flip) {
-    g.save();
-    g.transform(b[0]-a[0],b[1]-a[1],c[0]-a[0],c[1]-a[1],a[0],a[1]);
-    g.beginPath(); g.moveTo(-.045,0); g.lineTo(1.055,0); g.lineTo(-.045,1.1); g.closePath(); g.clip();
-    if (flip) g.transform(-1,0,0,-1,1,1);
-    g.drawImage(img,sx,0,sw,840,-.032,0,1.064,1);
-    g.restore();
-  }
-
-  function strip(i,p,bend,t) {
-    const side=i?1:-1, img=films[i];
-    g.save();
-    g.translate(0,(1-p)*side*Math.sin(t*1.35)*4);
-    g.lineWidth=1.35; g.strokeStyle='#f7cc92b8';
-    if (p===0) {
-      const x=i?92:-468;
-      g.drawImage(img,x,-164.5,376,329); g.strokeRect(x,-164.5,376,329);
-      g.restore(); return;
-    }
-    const n=32, sw=img.width/n;
-    const top=[],bottom=[];
-    for (let k=0;k<=n;k++) {
-      const [a,b]=section(side,i?k/n:1-k/n,p,bend);
-      if (k) {
-        const sx=(k-1)*sw;
-        triangle(img,sx,sw,top[k-1],a,bottom[k-1],false);
-        triangle(img,sx,sw,b,bottom[k-1],a,true);
-      }
-      top.push(a); bottom.push(b);
-    }
-    const edge=top.concat(bottom.reverse());
-    g.beginPath(); edge.forEach(([x,y])=>g.lineTo(x,y)); g.closePath();
-    g.stroke();
-    if (p>.42) {
-      const light=gradient(g.createLinearGradient(0,-180,0,180),['#829cbd','#fff','#8999ae','#f7fbff']);
-      g.fillStyle=light; g.globalAlpha*=ramp(.42,.98,p); g.fill();
-    }
-    g.restore();
-  }
-
-  function bloom(x,y,r,color) {
-    const glow=g.createRadialGradient(x,y,0,x,y,r);
-    glow.addColorStop(0,color); glow.addColorStop(1,'transparent');
-    g.fillStyle=glow; g.fillRect(x-r,y-r,2*r,2*r);
-  }
-
-  // 同一印版的两面采用相反的反射梯度；细倒角沿下边翻到里侧。
-  function silver(t,flash,settleTime) {
-    g.save();
-    const k=2.76*(1+.079*Math.sin(21*settleTime)*Math.exp(-6.8*settleTime));
-    g.scale(k,k); g.translate(-120,-98);
-    const drift=7*Math.sin(t*.83);
-    const face=gradient(g.createLinearGradient(13,54,108+drift,130),
-      ['#495462','#cad6e2','#fff','#9fb0c4','#43505e','#899aac','#f5faff','#8798a8']);
-    const back=gradient(g.createLinearGradient(168,23,210+drift,159),
-      ['#eff7ff','#6d7e93','#283343','#a7b9cd','#ffffff','#8496a9','#425269','#eff9ff']);
-    g.lineJoin='round'; g.lineWidth=.7; g.strokeStyle='#dceaff';
-    for (const [path,fill] of [[mark.left,face],[mark.right,back]]) {
-      g.fillStyle=fill; g.fill(path); g.stroke(path);
-    }
-    g.fillStyle=gradient(g.createLinearGradient(20,110,218,145),['#aec2d5','#fff','#4a5d73','#e2ecf8','#fff']);
-    g.fill(mark.bevel); g.lineWidth=.65; g.strokeStyle='#fff'; g.stroke(mark.rim);
-    bloom(120,31,35,'#abcfff53');
-    g.fillStyle=gradient(g.createLinearGradient(114,0,126,0),['#70859c','#fff','#738696','#27354a','#e4f3ff','#879bab']);
-    g.fill(mark.clasp); g.lineWidth=.5; g.stroke(mark.clasp);
-    for (let i=0;i<5;i++) {
-      const y=19+i*6.2;
-      g.beginPath(); g.moveTo(120,y-3.3); g.lineTo(123.8,y); g.lineTo(120,y+3.3); g.lineTo(116.2,y); g.closePath();
-      g.fillStyle=i%2?'#daeeff':'#fff'; g.fill();
-      g.beginPath(); g.moveTo(116.2,y); g.lineTo(120,y-3.3); g.lineTo(120,y+3.3); g.fillStyle='#8395a8'; g.fill();
-    }
-    const sparkle=.76+.19*Math.sin(t*2.3)+flash*.68;
-    g.translate(120,19); g.scale(sparkle,sparkle); g.translate(-120,-19);
-    bloom(120,19,22,'#b4dcffbb'); g.fillStyle='#fff'; g.fill(mark.flare);
-    g.restore();
-  }
-
-  function draw(now) {
-    const t=quiet?0:now/1000;
-    const p=progress, bend=ramp(.57,1,p),silvering=ramp(.82,1,p);
-    const settleTime=joined?Math.max(0,(now-joined)/1000):0;
-    const flash=joined?Math.max(0,1-settleTime/.82)**3:0;
-    g.setTransform(canvas.width/1000,0,0,canvas.height/680,canvas.width/2,canvas.height/2);
-    g.clearRect(-500,-340,1000,680);
-    g.save(); g.globalAlpha=1-silvering;
-    for (const side of [-1,1]) bloom(side*233,0,305,'#e2a55525');
-    if (p<1) {
-      strip(0,p,bend,t); strip(1,p,bend,t);
-      const gap=92*(1-p);
-      for (const side of [-1,1]) bloom(side*gap,-180*bend,56,'#ffe4b72e');
-    }
-    g.restore();
-    if (silvering) {
-      g.save(); g.globalAlpha=silvering;
-      bloom(0,-25,336,'#cadfff27'); bloom(20,138,190,'#a1c2ef21');
-      silver(t,flash,settleTime); g.restore();
-    }
-    labels.style.opacity=hint.style.opacity=String(1-ramp(0,.27,p));
-  }
-
-  function resize() {
-    if (root.hidden) return;
-    // 与主舞台相同，转动时按最高双倍密度合成，避免高分屏重复填充透明像素。
-    const dpr=Math.max(1,Math.min(2,window.devicePixelRatio || 1));
-    const w=Math.round(button.clientWidth*dpr);
-    if (!w) return;
-    canvas.width=w; canvas.height=Math.round(w*.68); draw(performance.now());
-  }
-
-  function reveal(sound,now) {
-    progress=1; motion=drag=null; joined=sound && !quiet ? now : 0;
-    button.setAttribute('aria-disabled','true'); button.tabIndex=-1;
-    button.setAttribute('aria-label','莫比乌斯环');
-    labels.hidden=hint.hidden=true; words.hidden=false;
-    if (sound) {
-      ctx.audio.playMusicBoxNote(2);
-      chime=setTimeout(()=>ctx.audio.playMusicBoxNote(5),220);
-    }
-    if (joined) {
-      [...words.children].forEach((line,i)=>line.animate?.([{opacity:0,transform:'translateY(5px)'},{opacity:1,transform:'none'}],
-        {duration:900,delay:110+410*i,easing:'ease-out',fill:'backwards'}));
-    }
-    root.dataset.spliced='1';
-  }
-
-  function tick(now) {
-    if (motion) {
-      const u=clamp((now-motion.start)/motion.duration);
-      progress=motion.from+(motion.to-motion.from)*ease(u);
-      if (u===1) {
-        if (motion.to) reveal(true,now);
-        else motion=null;
-      }
-    }
-    draw(now); raf=requestAnimationFrame(tick);
-  }
-
-  function settle(to) {
-    drag=null;
-    if (quiet) {
-      if (to) reveal(true,performance.now());
-      else progress=0;
-      draw(performance.now()); return;
-    }
-    motion={from:progress,to,start:performance.now(),duration:to?Math.max(260,1580*(1-progress)):440};
-  }
-
-  function down(e) {
-    if (progress===1 || motion?.to || !e.isPrimary || e.button!==0) return;
-    const box=button.getBoundingClientRect();
-    button.setPointerCapture(e.pointerId);
-    drag={id:e.pointerId,x:e.clientX,side:e.clientX<box.left+box.width/2?1:-1,span:box.width*.29,p:progress};
-    motion=null;
-  }
-  function move(e) {
-    if (e.pointerId!==drag?.id || quiet) return;
-    const dx=(e.clientX-drag.x)*drag.side;
-    progress=Math.min(.96,clamp(drag.p+dx/drag.span));
-  }
-  function release(e) {
-    if (e.pointerId!==drag?.id) return;
-    move(e);
-    const tap=Math.abs(e.clientX-drag.x)<7;
-    settle(e.type==='pointerup' && (tap || quiet || progress>.13)?1:0);
-  }
-
-  function back() {
-    ctx.nav.closeRitual(name);
-    const house=ctx.ui.getOverlayRoot('ending_trilogy');
-    if (house.hidden || house.dataset.stage!=='4') ctx.nav.openRitual('ending_trilogy',{stage:4});
-    else house.querySelector('[data-exit="mobius_splice"]')?.focus({preventScroll:true});
-  }
-
+  let ctx,root,current;
   function init(context) {
     ctx=context; root=ctx.ui.getOverlayRoot(name);
-    const copy=ctx.data.mobiusCopy;
-    mark=Object.fromEntries(Object.entries(ctx.data.mobiusMark).map(([k,path])=>[k,new Path2D(path)]));
     root.setAttribute('aria-label','莫比乌斯环');
     root.innerHTML=`<style id="style-ritual-mobius_splice">${css}</style>
-      <div class="ms-room"><div class="ms-table">
-        <button type="button" data-splice aria-label="${copy.hint}">
-          <canvas width="1000" height="680" aria-hidden="true"></canvas>
-          <span class="ms-labels">${copy.ends.map(end=>`<span>${end.label}</span>`).join('')}</span>
-        </button>
-        <div class="ms-text" aria-live="polite">
-          <button type="button" class="ms-hint">${copy.hint}</button>
-          <div class="ms-joined" hidden><p><span>${copy.joined[0].replace('，','，</span><span>')}</span></p><p>${copy.joined[1]}</p></div>
+      <div class="ms-stage">
+        <div class="ms-field" data-splice tabindex="0" role="group" aria-label="我和你的胶片"></div>
+        <div class="ms-veil"></div>
+        <div class="ms-poem" aria-live="polite">
+          <p>这三年里的每一格，我都替你留着。</p>
+          <p>把一条胶片拧半圈首尾接上，就没有正面反面。</p>
+          <p>从第一格走到最后一格，最后又回到了你身边。</p>
+          <p class="ms-last">这一圈，没有散场。</p>
+          <p class="ms-place"></p>
         </div>
-      </div><nav><button type="button" data-return>${copy.back}</button><button type="button" data-replay>${copy.replay}</button></nav></div>`;
-    button=root.querySelector('[data-splice]'); canvas=button.querySelector('canvas'); g=canvas.getContext('2d');
-    labels=root.querySelector('.ms-labels'); hint=root.querySelector('.ms-hint'); words=root.querySelector('.ms-joined');
-    observer=new ResizeObserver(resize);
-    button.onpointerdown=down; button.onpointermove=move; button.onpointerup=button.onpointercancel=button.onlostpointercapture=release;
-    button.onclick=e=>{ if (!e.detail && !motion?.to && progress<1) settle(1); };
-    hint.onclick=()=>{ if (!motion?.to && progress<1) settle(1); };
-    root.querySelector('[data-return]').onclick=back;
-    root.querySelector('[data-replay]').onclick=()=>ctx.nav.goToScene('S01A',{reveal:0,pauseAuto:true});
-    root.onkeydown=e=>{ if (e.key==='Escape') { e.preventDefault(); back(); } };
+        <div class="ms-foot">
+          <div class="ms-tools" hidden>
+            <span class="ms-help">拖动转一转 · 长按银环 · 轻拨宝石</span>
+            <button type="button" class="ms-save" data-save><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.25" aria-hidden="true"><path d="M10 1v12m-4-4 4 4 4-4M2 12v5h16v-5"/></svg>存下这枚环</button>
+            <nav aria-label="放映"><button type="button" data-rewind>重看变形</button><i></i><button type="button" data-return>回到散场</button><i></i><button type="button" data-replay>从第一幕重映</button></nav>
+          </div>
+          <div class="ms-rail">
+            <button type="button" data-play aria-label="停一会儿"></button>
+            <input type="range" min="0" max="10000" step="1" value="0" aria-label="来回拖动，重温这一格">
+          </div>
+        </div>
+      </div>
+      <div class="ms-print" role="dialog" aria-label="吊坠纪念图" hidden>
+        <img data-keepsake alt="致 涵 · 2026.12.27　把一条胶片拧半圈首尾接上，就没有正面反面，也没有散场。　早点睡。"><span>长按图片，存到相册</span><button type="button">收好</button>
+      </div>`;
   }
 
-  function open(opts={}) {
-    const token=++run;
-    quiet=ctx.state.reducedMotion; progress=joined=0; motion=drag=null;
-    root.hidden=false; root.dataset.spliced='0';
-    button.setAttribute('aria-disabled','false'); button.tabIndex=0;
-    button.setAttribute('aria-label',ctx.data.mobiusCopy.hint);
-    labels.hidden=hint.hidden=false; words.hidden=true;
-    if ([true,1,'1'].includes(opts.spliced)) reveal(false,performance.now());
-    else ctx.data.mobiusCopy.ends.forEach(({id},i)=>{
-      films[i]=negative(i,null);
-      const scene=ctx.data.scenes.find(s=>s.id===id);
-      ctx.shaders.loadImageSafe(scene.raw).then(({img})=>{
-        if (token!==run || !img || progress===1) return;
-        films[i]=negative(i,img); draw(performance.now());
+  // 离轴取景，光轴随屏幕留白平移。三层及拾取共用同一套列主序矩阵。
+  function camera(w,h,center,diameter) {
+    const d=6, near=.1, far=40, f=d*diameter/h;
+    return new Float32Array([f*h/w,0,0,0, 0,f,0,0, 0,2*center-1,(far+near)/(near-far),-1,
+      0,(1-2*center)*d,(2*near*far-(far+near)*d)/(near-far),d]);
+  }
+
+  function start(opts) {
+    const $=s=>root.querySelector(s), stage=$('.ms-stage'), field=$('[data-splice]'), veil=$('.ms-veil');
+    const poem=$('.ms-poem'), [wallLine,ribbonLine,homeLine,lastLine,place]=poem.children;
+    const foot=$('.ms-foot'), tools=$('.ms-tools'), track=$('.ms-rail'), rail=$('input'), play=$('[data-play]');
+    const print=$('.ms-print'), card=$('[data-keepsake]'), save=$('[data-save]');
+    const geo=M.geometry, quiet=ctx.state.reducedMotion, events=new AbortController(), {signal}=events;
+    const on=(obj,event,fn)=>obj.addEventListener(event,fn,{signal});
+    const fixed=Object.hasOwn(stops,opts.phase)?stops[opts.phase]:[true,1,'1'].includes(opts.spliced)||quiet?1:null;
+    const sound=M.audio.createSoundscape(ctx.audio);
+    let t=fixed??0, running=fixed===null, origin=0, last=0, rest=0, raf=0, frames=0, phase='', dirty=true;
+    let width,height,dpr,cw,ch,center,diameter,captionY,viewProj,models,wall,silver,flow,atlas,photos=[];
+    let drag=null,holdTimer=0,memories=false,glow=0,gem=-1,litAt=0,hover=-1;
+    let yaw=0,pitch=0,vx=0,vy=0,tx=0,ty=0,tiltX=0,tiltY=0,ref=null,sway=0,speed=0;
+    let lastState,reflection,opening,pausedByPage=false,reflected=0;
+    const gems=Array.from({length:10},(_,i)=>geo.sampleGemCenter(i).pos);
+    const rim=Array.from({length:96},(_,i)=>geo.sampleBandSurface(i/96,0).pos);
+    const request=()=>{ dirty=true; };
+
+    // 胶片层单独保留本地原片。任何可能带同源限制的像素都不会经过纪念图画布。
+    function surface(wantGL,still=false) {
+      const el=document.createElement('canvas'); el.setAttribute('aria-hidden','true');
+      field.append(el);
+      const gl=wantGL && el.getContext('webgl2',{alpha:true,antialias:true,depth:true,premultipliedAlpha:true});
+      const g=gl||el.getContext('2d',{willReadFrequently:still});
+      if (gl) on(el,'webglcontextlost',e=>{ e.preventDefault(); if (field.contains(el)) rebuild(false); });
+      return {el,gl,g,clear(){
+        if (gl) {
+          gl.viewport(0,0,el.width,el.height); gl.depthMask(true); gl.disable(gl.SCISSOR_TEST);
+          gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+        } else { g.setTransform(1,0,0,1,0,0); g.clearRect(0,0,el.width,el.height); }
+      }};
+    }
+    function drop() {
+      flow?.destroy(); silver?.renderer?.destroy(); wall?.controller?.destroy();
+      for (const s of [wall,silver,reflection]) if (s) {
+        s.el.remove(); s.el.width=s.el.height=1;
+        if (s.gl&&!s.gl.isContextLost()) s.gl.getExtension('WEBGL_lose_context')?.loseContext();
+      }
+      wall=silver=flow=reflection=atlas=null;
+    }
+    function rebuild(useGL) {
+      drop();
+      try {
+        wall=surface(useGL&&!local); silver=surface(useGL);
+        wall.controller=M.wallRibbon.createController(wall.gl||null,ctx);
+        if (silver.gl) silver.renderer=M.pbr.createRenderer(silver.gl,models);
+        if (!silver.gl||local) reflection=surface(false);
+        root.dataset.backend=silver.gl?'webgl2':'canvas2d';
+        root.dataset.wallBackend=wall.gl?'webgl2':'canvas2d';
+        resize(); if (photos.length) expose(photos);
+      } catch (error) {
+        if (!useGL) throw error;
+        rebuild(false);
+      }
+    }
+    function expose(list) {
+      if (signal.aborted||!list.length) return;
+      photos=list; wall.controller.setPhotos(photos);
+      // 单格亮相时不把同一张原片重复印入十六格倒影。
+      if (list.length>1 || t>=.315) reflect();
+      request();
+    }
+    function reflect() {
+      const next=wall.controller.buildAtlasCanvas();
+      if (atlas===next && reflected===next.revision) return;
+      if (atlas!==next) { flow?.destroy(); flow=null; atlas=next; }
+      reflected=next.revision;
+      silver.renderer?.setReflectionAtlas?.(atlas,!local && atlas?.safeToRead===true);
+    }
+    function prepare() {
+      models=geo.buildPendantMeshes(); rebuild(true);
+      // 随放映机一起编译凝银程序，避开卷曲中的同步链接；预载色板在真实底片到齐后原位更新。
+      if (fixed===null && silver.gl) {
+        atlas=wall.controller.buildAtlasCanvas();
+        flow=M.opticalFlow.createController(silver.gl,geo,atlas);
+      }
+    }
+    function releaseOpening() {
+      if (!opening) return;
+      opening.remove(); opening.width=opening.height=1; opening=null;
+    }
+    async function loadPhotos() {
+      const scenes=ctx.data.scenes;
+      const compact=src=>src.replace(/\.(png|jpg)$/i,'.webp');
+      const paths=scenes.map(s=>compact(s.id==='S04'?s.rawAlt:s.raw));
+      const rest=scenes.flatMap(s=>[s.art,s.rawAlt,s.raw]).filter(Boolean).map(compact);
+      const dark=window.__DARKROOM_48_DATA__, rows=dark?.items||dark||[];
+      const thumbs=rows.filter((_,i)=>!(i%2)).map(row=>`./assets/darkroom/thumbs/${row.webp||row.file}`);
+      const copies=[];
+      signal.addEventListener('abort',()=>{ for (const image of copies) image.close(); },{once:true});
+      // 首格保留原片。其余底片最终只印在 256×256 的格内，提前单独缩放，避免同时重采样整批大图。
+      async function decoded(img) {
+        // 提前让浏览器异步解码，避免缩放时在主线程逐张解压原片。
+        try { await img?.decode?.(); } catch { /* 仍可用已载入的原片。 */ }
+        return img;
+      }
+      function keep(image,src) {
+        if (signal.aborted) { image.close(); return null; }
+        copies.push(image);
+        return Object.assign(image,{src,naturalWidth:image.width,naturalHeight:image.height});
+      }
+      async function negative(src) {
+        // 从同源压缩数据直接异步解码，绕开部分浏览器把整张图片读回主线程再缩放的开销。
+        if (!local && window.createImageBitmap) {
+          try {
+            const response=await fetch(src,{signal,mode:'same-origin'});
+            if (response.ok) {
+              const image=await createImageBitmap(await response.blob(),{resizeWidth:432,resizeQuality:'medium'});
+              return keep(image,response.url);
+            }
+          } catch { /* 不支持此解码方式时沿用页面的图片加载器。 */ }
+        }
+        if (signal.aborted) return null;
+        const {img}=await ctx.shaders.loadImageSafe(src);
+        if (!img||signal.aborted) return null;
+        if (fixed!==null && fixed!==1) return img;
+        await decoded(img);
+        if (signal.aborted||!window.createImageBitmap) return img;
+        const k=288/Math.min(img.naturalWidth,img.naturalHeight);
+        if (k>=1) return img;
+        try {
+          const image=await createImageBitmap(img,{resizeWidth:Math.round(img.naturalWidth*k),
+            resizeHeight:Math.round(img.naturalHeight*k),resizeQuality:'medium'});
+          return keep(image,img.currentSrc||img.src);
+        } catch { return img; }
+      }
+      // 原片和首幕成图分开就绪。起片只等原片，复用相同地址的浏览器请求；动画再等底层场景挂载。
+      const openingScene=ctx.scene?.id==='S01A';
+      const mounted=openingScene ? ctx.media || ctx.nav.prefetch(0) : null;
+      const media=fixed===null ? openingScene && ctx.media : await mounted;
+      if (signal.aborted) return;
+      const first=media?.rawImg || (await ctx.shaders.loadImageSafe(openingScene ? scenes[0].raw : paths[0])).img;
+      if (signal.aborted) return;
+      if (fixed===null) {
+        // 先把真正的起片交给合成器，再建三维场。静态片沿用零点构图，不启动计时与声景。
+        if (first && t===0) {
+          resize();
+          const {el,g}=surface(false,true), still=M.wallRibbon.createController(null,ctx);
+          opening=el; el.width=width; el.height=height;
+          still.setPhotos([first]);
+          still.render(g,{width,height,time:0,wallProgress:0,ribbonProgress:0,prewarm:true});
+          still.destroy(); el.dataset.firstPhoto='S01A';
+          await new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
+        }
+        await mounted;
+        if (signal.aborted) return;
+        prepare();
+        if (first) expose([first]);
+        if (running) sound.startSequence(t);
+        tick(performance.now());
+      }
+      // 正片与暗房分批就绪，保留原片顺序。限制同时解码的照片数，给每轮缩放之间留出绘制机会。
+      const seen=new Set([paths[0]]), ready=first?[first]:[];
+      const instant=fixed!==null && fixed!==1, step=instant ? Infinity : local ? 2 : 6;
+      for (const group of [[...paths,...rest],thumbs]) {
+        const batch=[...new Set(group)].filter(src=>!seen.has(src));
+        for (let i=0;i<batch.length;i+=step) {
+          if (!instant) await new Promise(requestAnimationFrame);
+          if (signal.aborted) return;
+          const chunk=batch.slice(i,i+step);
+          chunk.forEach(src=>seen.add(src));
+          const images=await Promise.all(chunk.map(negative));
+          if (signal.aborted) return;
+          ready.push(...images.filter(Boolean));
+        }
+        if (!instant) expose(ready.slice());
+      }
+      // 直达有胶片的锚点从第一帧就用完整底片，不经过播放时的分片队列。
+      if (instant) { expose(ready); tick(performance.now()); }
+    }
+    function resize() {
+      if (signal.aborted) return;
+      cw=field.clientWidth||1; ch=field.clientHeight||1;
+      dpr=clamp(Math.min(devicePixelRatio||1,Math.sqrt(2400000/(cw*ch))),1,2);
+      width=Math.round(cw*dpr); height=Math.round(ch*dpr);
+      const compact=ch<=490&&cw>ch;
+      // 给两句题字、底栏与系统手势区各留一段。以开演时的字号预留，收尾不挪镜头。
+      const lineHeight=parseFloat(getComputedStyle(poem).lineHeight);
+      const reserved=parseFloat(getComputedStyle(foot).bottom)+(compact?70:ch<=590?131:158)+lineHeight*2.24+12;
+      const base=Math.min(.674*ch,ch-reserved);
+      diameter=Math.min(cw*.68,ch*.407,Math.max(90,base*.65));
+      center=Math.min(.436,(base-diameter*.56-10)/ch);
+      captionY=Math.min(base,ch*(center+.047)+diameter*.51);
+      viewProj=camera(width,height,center,diameter*dpr);
+      for (const s of [wall,silver,reflection]) if (s) {
+        if (s.el.width!==width) s.el.width=width;
+        if (s.el.height!==height) s.el.height=height;
+      }
+      request();
+    }
+
+    function frameState() {
+      const solidify=smooth(.565,.818,t), time=t*duration+rest;
+      const modelMat=geo.mat4Mul(geo.mat4RotateX(pitch+tiltY),geo.mat4RotateY(yaw+tiltX));
+      return {width,height,time,dpr,viewProj,modelMat,camPos:[0,0,6],meshes:models,
+        timelineT:t,wallProgress:span(0,.28,t),ribbonProgress:span(.28,.54,t),twistProgress:span(.32,.51,t),
+        flowProgress:span(.54,.84,t),solidifyProgress:solidify,solidify,
+        gemLit:clamp((t*duration-7.74)/.09+.5,0,10),activeGem:gem,memoryGlow:glow,
+        swayX:sway+(quiet?0:.013*Math.sin(1.84*time)),swayY:.035*vy+tiltY*.17};
+    }
+    function drawSilver(state) {
+      silver.clear();
+      if (silver.renderer) silver.renderer.render(state);
+      else M.pbr.renderCanvas2DFallback(silver.g,state);
+    }
+    // 本地双击打开时用独立画布映入真实十三幕。沿银带切线摆放，越靠侧缘越窄。
+    function mirror(project) {
+      if (!reflection) return;
+      reflection.el.hidden=glow<.005||!photos.length;
+      if (reflection.el.hidden) return;
+      reflection.clear();
+      const g=reflection.g;
+      for (let i=0;i<13;i++) {
+        const u=(i+.5)/13, img=photos[i%photos.length];
+        const a=project(geo.sampleBandSurface(u-.023,0).pos), b=project(geo.sampleBandSurface(u+.023,0).pos);
+        const c=project(geo.sampleBandSurface(u,-.78).pos), d=project(geo.sampleBandSurface(u,.78).pos);
+        const w=Math.hypot(b.x-a.x,b.y-a.y), h=Math.min(w*.57,Math.hypot(c.x-d.x,c.y-d.y)*.74);
+        if (h<2) continue;
+        g.save(); g.scale(dpr,dpr); g.translate((a.x+b.x)/2,(a.y+b.y)/2); g.rotate(Math.atan2(b.y-a.y,b.x-a.x));
+        g.beginPath(); g.ellipse(0,0,w*.54,h*.5,0,0,Math.PI*2); g.clip();
+        g.globalAlpha=.25*glow; const k=Math.max(w*1.1/img.naturalWidth,h/img.naturalHeight);
+        const iw=img.naturalWidth*k, ih=img.naturalHeight*k; g.drawImage(img,-iw/2,-ih/2,iw,ih); g.restore();
+      }
+      // 斜看时轮廓可能窄于倒影，沿同帧实体透明度再次裁切。
+      g.save(); g.globalCompositeOperation='destination-in'; g.drawImage(silver.el,0,0); g.restore();
+    }
+    function draw(now) {
+      const state=lastState=frameState();
+      const fade=1-smooth(.545,.737,t);
+      wall.el.hidden=!fade; silver.el.hidden=t<=.54;
+      if (fade) {
+        wall.el.style.opacity=String(fade); wall.clear();
+        wall.controller.render(wall.g,{...state,opacity:1,prewarm:running});
+      }
+      // 拖动和直达时按需补建，图集版本改变会触发重新取色。
+      if (t>=.315&&!atlas) reflect();
+      if (t>=.315&&t<.84&&!flow) flow=M.opticalFlow.createController(silver.gl||null,geo,atlas);
+      if (t>.54) {
+        if (state.solidify>0) drawSilver(state); else silver.clear();
+        if (t<.84) flow.render(silver.g,state);
+      }
+      if (t>=.84) {
+        const matrix=geo.mat4Mul(viewProj,state.modelMat);
+        const project=p=>geo.projectPoint(p,matrix,cw,ch);
+        root.__qaPoints={silver:project(rim[60]),gems:gems.map(project)};
+        mirror(project);
+      } else {
+        delete root.__qaPoints;
+        if (reflection) reflection.el.hidden=true;
+      }
+      releaseOpening();
+      lettering(now);
+      root.dataset.frame=String(++frames); root.dataset.memoryGlow=glow.toFixed(3);
+      root.dataset.activeGem=String(gem); root.dataset.timelineT=t.toFixed(5);
+      dirty=false;
+    }
+    function lettering(now) {
+      const next=phaseAt(t), ready=next==='pendant', ended=t===1;
+      if (next!==phase) {
+        phase=root.dataset.phase=next; root.dataset.spliced=ready?'1':'0';
+        field.setAttribute('aria-label',ready?'拖动转一转，长按银环，轻拨宝石':'我和你的胶片');
+        wallLine.hidden=next!=='wall'; ribbonLine.hidden=next!=='ribbon'; homeLine.hidden=lastLine.hidden=!ready;
+        place.hidden=true;
+      }
+      veil.style.opacity=String(1-smooth(.28,.41,t));
+      poem.style.top=`${ready?captionY:Math.min(ch*.78,ch-123)}px`;
+      wallLine.style.opacity=String(smooth(.012,.09,t)*(1-smooth(.25,.28,t)));
+      ribbonLine.style.opacity=String(smooth(.28,.338,t)*(1-smooth(.49,.54,t)));
+      const spark=gem<0?0:1-smooth(2050,2700,now-litAt);
+      homeLine.hidden=!ready||spark>.01; place.hidden=!ready||spark<=.01;
+      homeLine.style.opacity=String(smooth(.84,.922,t)); place.style.opacity=String(spark);
+      lastLine.style.opacity=String(smooth(.903,.992,t)*(1-spark*.75));
+      if (tools.hidden&&ended) tools.classList.toggle('ms-arrive',frames>0&&origin>0);
+      tools.hidden=!ended; track.classList.toggle('ms-rest',ended);
+      rail.value=String(Math.round(t*10000));
+      track.style.setProperty('--ms-pos',String(t));
+      play.setAttribute('aria-label',running?'停一会儿':'接着看');
+    }
+    function tick(now) {
+      if (signal.aborted) return;
+      raf=requestAnimationFrame(tick);
+      const dt=last?clamp((now-last)*.001,0,.08):0; last=now;
+      if (!print.hidden||document.hidden) return;
+      if (running) {
+        if (!origin) origin=now-1000*duration*t;
+        t=clamp((now-origin)/(duration*1000)); sound.updateSequence(t);
+        running=t<1; dirty=true;
+      }
+      if (t>=.84) {
+        if (!quiet && t===1) { rest+=dt; dirty=true; }
+        if (gem>=0) { if (now-litAt>2700) gem=-1; dirty=true; }
+        if (!drag&&!quiet) {
+          yaw+=vx*dt; pitch=clamp(pitch+vy*dt,-.53,.53);
+          vx*=Math.exp(-4.7*dt); vy*=Math.exp(-6.8*dt);
+        }
+        const f=quiet?1:1-Math.exp(-8*dt);
+        tiltX+=(tx-tiltX)*f; tiltY+=(ty-tiltY)*f;
+        speed+=(-45*sway-6.1*speed)*dt; sway=clamp(sway+speed*dt,-.17,.17);
+        const target=memories?1:0;
+        if (glow!==target) {
+          glow+=(target-glow)*(quiet?1:1-Math.exp(-dt*(target?4.2:6.2)));
+          if (Math.abs(glow-target)<.003) glow=target;
+          dirty=true;
+        }
+        if (!quiet&&(drag||t<1&&Math.abs(vx)+Math.abs(vy)+Math.abs(speed)>.001)) dirty=true;
+      }
+      if (dirty) draw(now);
+    }
+
+    function orient(e) {
+      if (quiet||t<.84||e.beta==null||e.gamma==null) return;
+      if (!ref) ref=[e.gamma,e.beta];
+      const a=(screen.orientation?.angle||0)*Math.PI/180;
+      const x=e.gamma-ref[0],y=e.beta-ref[1];
+      tx=clamp((x*Math.cos(a)+y*Math.sin(a))*.004,-.105,.105);
+      ty=clamp((y*Math.cos(a)-x*Math.sin(a))*.004,-.085,.085);
+    }
+    function permit() {
+      const api=window.DeviceOrientationEvent;
+      if (quiet||!api) return;
+      if (typeof api.requestPermission==='function') {
+        api.requestPermission().then(result=>{
+          if (result==='granted'&&!signal.aborted) on(window,'deviceorientation',orient);
+        }).catch(()=>{ /* 手指依然可以自由转动。 */ });
+      } else on(window,'deviceorientation',orient);
+    }
+    function stopHold() { clearTimeout(holdTimer); memories=false; }
+    function cancelDrag() { stopHold(); drag=null; hover=-1; }
+    function reset() {
+      cancelDrag(); ref=null; rest=glow=yaw=pitch=vx=vy=tx=ty=tiltX=tiltY=sway=speed=0; gem=-1;
+    }
+    function playFrom(value) {
+      if (value===0) reset();
+      sound.stopSequence(); sound.startSequence(value);
+      origin=0; running=true; t=value; request();
+    }
+    function pause() { sound.stopSequence(); running=false; request(); }
+    function seek() {
+      if (running) pause();
+      reset(); t=clamp(rail.valueAsNumber/10000); request();
+      if (t===1) rail.blur();
+    }
+    function ringHit(x,y) {
+      const mat=geo.mat4Mul(viewProj,lastState.modelMat), limit=Math.max(19,.087*diameter);
+      return rim.some(p=>{
+        const q=geo.projectPoint(p,mat,cw,ch); return Math.hypot(x-q.x,y-q.y)<limit;
       });
+    }
+    function gemHit(x,y,touch) {
+      // 转到排镶管的背面时，藏在银框后的石头不再拦住旋转手势。
+      if (lastState.modelMat[10]<.036) return -1;
+      const points=root.__qaPoints?.gems;
+      let nearest=-1,dist=touch?19:Math.max(11,.042*diameter);
+      points?.forEach((p,i)=>{
+        const d=Math.hypot(p.x-x,p.y-y);
+        if (d<dist) { dist=d; nearest=i; }
+      });
+      return nearest;
+    }
+    function pluck(i) {
+      if (i===hover) return;
+      hover=i;
+      if (i<0) return;
+      gem=i; litAt=performance.now(); sound.playGemNote(i);
+      place.textContent=ctx.data.mobiusGems[i]; request();
+    }
+    function down(e) {
+      if (t<.84||drag||e.button!==0||!e.isPrimary) return;
+      const {clientX:x,clientY:y,pointerId:id}=e;
+      field.setPointerCapture(id); vx=vy=0; hover=-1;
+      const i=gemHit(x,y,e.pointerType!=='mouse');
+      drag={x,y,id,ox:x,oy:y,at:e.timeStamp,stones:i>=0,moved:false};
+      if (i>=0) pluck(i);
+      else if (ringHit(x,y)) holdTimer=setTimeout(()=>{
+        memories=true; sound.playSilverShimmer(); request();
+      },450);
+    }
+    function move(e) {
+      if (t<.84||!e.isPrimary) return;
+      const {clientX:x,clientY:y}=e, touch=e.pointerType!=='mouse';
+      if (!drag) { if (!touch&&!e.buttons) pluck(gemHit(x,y,false)); return; }
+      if (drag.id!==e.pointerId) return;
+      const dx=x-drag.x, dy=y-drag.y, dt=Math.max(.009,(e.timeStamp-drag.at)/1000);
+      if (!drag.stones&&!drag.moved&&gemHit(x,y,touch)>=0) { stopHold(); drag.stones=true; }
+      if (drag.stones) {
+        // 快划也沿投影扣逐颗走过，避免跳过两次指针事件之间的石头。
+        const n=clamp(Math.ceil(Math.hypot(dx,dy)/3),1,80);
+        for (let j=1;j<=n;j++) pluck(gemHit(drag.x+dx*j/n,drag.y+dy*j/n,touch));
+      } else {
+        if (!drag.moved&&Math.hypot(x-drag.ox,y-drag.oy)<6) return;
+        drag.moved=true; stopHold();
+        const k=3.6/diameter;
+        yaw+=dx*k; pitch=clamp(pitch+dy*k*.62,-.53,.53);
+        vx=.43*vx+.57*clamp(dx*k/dt,-8,8); vy=.48*vy+.52*clamp(dy*k*.62/dt,-3,3);
+        if (!quiet) speed=clamp(speed+dx*.006,-1.1,1.1);
+        request();
+      }
+      Object.assign(drag,{x,y,at:e.timeStamp});
+    }
+    function release(e) {
+      if (drag?.id!==e.pointerId) return;
+      if (e.timeStamp-drag.at>85||quiet||e.type!=='pointerup') vx=vy=0;
+      cancelDrag();
+    }
+
+    // 在同一渲染器按当前姿态重新曝光，再同步合成。无须保留每一帧的绘图缓冲。
+    function remember() {
+      if (!lastState||t<.84) return;
+      const sheet=document.createElement('canvas'), w=sheet.width=1080, h=sheet.height=1920;
+      const g=sheet.getContext('2d'), light=g.createRadialGradient(498,680,0,540,752,1140);
+      light.addColorStop(0,'#292c38'); light.addColorStop(.5,'#161820'); light.addColorStop(1,'#090a0e');
+      g.fillStyle=light; g.fillRect(0,0,w,h);
+      const shot={...lastState,width:w,height:h,dpr:3,viewProj:camera(w,h,.393,723)};
+      // 双链收在银线内缘，外圈留一圈完整的暗色卡纸。
+      g.save(); g.beginPath(); g.rect(48,48,w-96,h-96); g.clip();
+      silver.el.width=w; silver.el.height=h;
+      try {
+        drawSilver(shot); g.drawImage(silver.el,0,0);
+      } finally {
+        silver.el.width=width; silver.el.height=height; drawSilver(lastState);
+      }
+      g.restore();
+      const silverLine=g.createLinearGradient(0,0,w,h);
+      silverLine.addColorStop(0,'#eaf0f7a8'); silverLine.addColorStop(.38,'#b1bed252');
+      silverLine.addColorStop(.72,'#eef2fa87'); silverLine.addColorStop(1,'#b2b9c768');
+      g.strokeStyle=silverLine; g.lineWidth=1; g.strokeRect(47.5,47.5,w-95,h-95);
+      const family=getComputedStyle(stage).fontFamily;
+      // 逐字实测，兼容不支持画布字距的手机；句末标点向右悬出少许，字面居中。
+      function type(text,y,size,tracking,color) {
+        g.font=`${size}px ${family}`; g.fillStyle=color; g.textBaseline='middle';
+        const chars=Array.from(text), advances=chars.map(c=>g.measureText(c).width+tracking);
+        const hang=/[，。]$/.test(text) ? size*.45 : 0;
+        let x=(w-advances.reduce((a,b)=>a+b,0)+tracking+hang)/2;
+        chars.forEach((c,i)=>{ g.fillText(c,x,y); x+=advances[i]; });
+      }
+      type('把一条胶片拧半圈首尾接上，',1298,36,5,'#d9dbe2');
+      type('就没有正面反面，也没有散场。',1374,36,5,'#d9dbe2');
+      type('早点睡。',1524,57,12,'#f1dfc5');
+      const rule=g.createLinearGradient(388,0,692,0);
+      rule.addColorStop(0,'#dbe1ef00'); rule.addColorStop(.5,'#dbe1efab'); rule.addColorStop(1,'#dbe1ef00');
+      g.fillStyle=rule; g.fillRect(388,1630,304,1);
+      type('致 涵 · 2026.12.27',1730,33,5,'#c3c6cf');
+      card.src=sheet.toDataURL('image/png'); sheet.width=sheet.height=1;
+      stage.inert=true; print.hidden=false; print.querySelector('button').focus({preventScroll:true});
+    }
+    function dismiss() {
+      print.hidden=true; stage.inert=false; card.removeAttribute('src'); request(); save.focus({preventScroll:true});
+    }
+    function back() {
+      ctx.nav.closeRitual(name);
+      const house=ctx.ui.getOverlayRoot('ending_trilogy');
+      if (house.hidden||house.dataset.stage!=='4') ctx.nav.openRitual('ending_trilogy',{stage:4});
+      else house.querySelector('[data-exit="mobius_splice"]')?.focus({preventScroll:true});
+    }
+    on(root,'keydown',e=>{
+      if (e.key==='Escape') { e.preventDefault(); if (print.hidden) back(); else dismiss(); return; }
+      if (e.target!==field) return;
+      if (t<.84) {
+        if (e.key===' ') { e.preventDefault(); if (running) pause(); else playFrom(t); }
+        return;
+      }
+      if (/^[0-9]$/.test(e.key)) { hover=-1; pluck((Number(e.key)+9)%10); }
+      if (e.key==='ArrowLeft'||e.key==='ArrowRight') { yaw+=e.key==='ArrowLeft'?-.15:.15; request(); }
+      if (e.key===' '&&!e.repeat) { e.preventDefault(); memories=true; sound.playSilverShimmer(); }
     });
-    resize(); observer.observe(button);
-    if (!quiet) raf=requestAnimationFrame(tick);
+    on(root,'keyup',e=>{ if (e.key===' ') stopHold(); });
+    on(field,'blur',cancelDrag); on(field,'pointerdown',down); on(field,'pointermove',move);
+    on(field,'pointerleave',()=>{ if (!drag) hover=-1; });
+    for (const key of ['pointerup','pointercancel','lostpointercapture']) on(field,key,release);
+    on(field,'contextmenu',e=>e.preventDefault());
+    on(rail,'pointerdown',pause); on(rail,'input',seek);
+    on(play,'click',()=>{ if (running) pause(); else playFrom(t); });
+    on($('[data-rewind]'),'click',()=>{ playFrom(0); field.focus({preventScroll:true}); });
+    on($('[data-return]'),'click',back);
+    on($('[data-replay]'),'click',()=>ctx.nav.goToScene('S01A',{reveal:0,pauseAuto:true}));
+    on(save,'click',remember); on(print,'click',e=>{ if (e.target===print||e.target.closest('button')) dismiss(); });
+    on(document,'visibilitychange',()=>{
+      if (document.hidden) { pausedByPage=running; if (running) pause(); cancelDrag(); }
+      else if (pausedByPage) { pausedByPage=false; playFrom(t); }
+    });
+    on(window,'orientationchange',()=>{ ref=null; tx=ty=0; });
+    if (typeof window.DeviceOrientationEvent?.requestPermission==='function') {
+      field.addEventListener('pointerup',permit,{once:true,signal});
+    } else permit();
+    const observer=new ResizeObserver(resize); observer.observe(field);
+    if (fixed!==null) prepare();
+    else { resize(); lettering(performance.now()); }
+    // 终态吊坠不依赖照片墙；银面完整绘制后，在后台准备长按倒影。
+    if (fixed===1) tick(performance.now());
+    loadPhotos();
+    return ()=>{
+      events.abort(); observer.disconnect(); cancelAnimationFrame(raf); cancelDrag(); sound.destroy();
+      releaseOpening(); drop(); photos=[]; card.removeAttribute('src'); print.hidden=true; stage.inert=false;
+      delete root.__qaPoints;
+      for (const k of ['frame','phase','spliced','memoryGlow','activeGem','backend','wallBackend','timelineT']) delete root.dataset[k];
+    };
   }
-
-  function close() {
-    ++run; cancelAnimationFrame(raf); clearTimeout(chime); observer.disconnect();
-    words.getAnimations({subtree:true}).forEach(a=>a.cancel());
-    drag=motion=null; films=[]; root.hidden=true; canvas.width=canvas.height=1;
-    delete root.dataset.spliced;
-  }
-
-  window.CINEMA.registerRitual(name,{init,open,close,isOpen:()=>!!root && !root.hidden});
+  function open(opts={}) { current?.(); root.hidden=false; current=start(opts); }
+  function close() { current?.(); current=null; root.hidden=true; }
+  window.CINEMA.registerRitual(name,{init,open,close,isOpen:()=>!!root&&!root.hidden});
 })();

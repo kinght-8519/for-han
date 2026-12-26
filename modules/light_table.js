@@ -2,7 +2,7 @@
   'use strict';
 
   const name = 'light_table';
-  const lights = { 3200: '#FFF0D6', 5000: '#F8F9FA' };
+  const lights = { 2700: '#FFDFB1', 3200: '#FFF0D6', 5000: '#F8F9FA' };
   let ctx, root, panel, frame, controls, slider, lock, unlock, observer;
   let temperature = 3200, held = null, timer = 0, blockRelease = false;
 
@@ -26,6 +26,9 @@
       height:6px; width:1px; background:currentColor; transform:translateX(-50%); }
     .lt-panel [data-frame]::before { bottom:calc(100% + 4px); }
     .lt-panel [data-frame]::after { top:calc(100% + 4px); }
+    .lt-panel .lt-scale { position:absolute; height:100%; width:9px; top:0; right:calc(100% + 6px); fill:none;
+      stroke:currentColor; stroke-width:.8; opacity:.54; }
+    .lt-panel .lt-scale:last-child { right:auto; left:calc(100% + 6px); transform:scaleX(-1); }
     .lt-panel [data-frame] i { position:absolute; width:clamp(8px,9%,17px); aspect-ratio:1;
       border:0 solid currentColor; border-width:1px 0 0 1px; }
     .lt-panel [data-frame] i:nth-child(1) { top:0; left:0; }
@@ -56,7 +59,13 @@
       background:currentColor; transform-origin:left; animation:lt-hold 1.5s linear both; }
     @keyframes lt-hold { from { transform:scaleX(0); } to { transform:scaleX(1); } }
     @media(prefers-reduced-motion:reduce){ .lt-panel .lt-holding::after{ animation:none; } }
-    @media(max-width:360px){ .lt-panel button { font-size:12px; padding:0 4px; } .lt-panel .lt-top { gap:0; } }
+    @media(max-width:490px), (orientation:landscape) and (max-width:620px){
+      .lt-panel .lt-top { gap:0; }
+      .lt-panel [data-temperature] { padding:0 2px; font-size:13px; line-height:1.4; }
+      .lt-panel [data-temperature] span { display:block; margin:0 0 2px; font-size:11px; }
+      .lt-panel .lt-close { flex:none; }
+    }
+    @media(max-width:360px){ .lt-panel button { font-size:12px; padding:0 4px; } }
     @media(orientation:landscape) and (min-width:500px) {
       .lt-panel .lt-top,.lt-panel .lt-bottom { top:var(--lt-top); bottom:var(--lt-bottom); width:27%;
         max-width:205px; flex-direction:column; justify-content:center; }
@@ -67,6 +76,16 @@
     }
   `;
 
+  // 以中线为基准，按 35 毫米正片每孔 4.75 毫米、每格八孔刻线。两条尺均在贴片外。
+  function filmScale() {
+    const ticks = [];
+    for (let i = -14; i <= 14; i++) {
+      const length = i % 8 === 0 ? 9 : i % 4 === 0 ? 6 : 3;
+      ticks.push(`M9 ${68.5 + 4.75 * i}h-${length}`);
+    }
+    return `<svg class="lt-scale" viewBox="0 0 9 137" preserveAspectRatio="none"><path vector-effect="non-scaling-stroke" d="${ticks.join(' ')}"/></svg>`;
+  }
+
   // 锁定前后保留相同定位，不让贴好位置的书签随控件一起移动。
   function fit() {
     const { clientWidth: w, clientHeight: h } = panel;
@@ -76,7 +95,7 @@
     const bottom = panel.querySelector('.lt-bottom').getBoundingClientRect();
     const side = top.right < r.left + w / 2;
     const inset = side ? Math.max(16, top.top - r.top, r.bottom - bottom.bottom) : Math.max(top.bottom - r.top, r.bottom - bottom.top) + 18;
-    const gutter = side ? Math.max(top.right - r.left, r.right - bottom.left) + 8 : 18;
+    const gutter = side ? Math.max(top.right - r.left, r.right - bottom.left) + 18 : 18;
     const height = Math.max(1, Math.min(h - inset * 2, (w - gutter * 2) * 137 / 47));
     frame.style.height = height + 'px';
     frame.style.width = height * 47 / 137 + 'px';
@@ -134,9 +153,10 @@
     root.setAttribute('aria-label', '观片灯箱');
     root.innerHTML = `<style id="style-ritual-light_table">${css}</style>
       <div class="lt-panel">
-        <div data-frame aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+        <div data-frame aria-hidden="true"><i></i><i></i><i></i><i></i>${filmScale().repeat(2)}</div>
         <div class="lt-controls">
           <div class="lt-top">
+            <button type="button" data-temperature="2700"><span>2700K</span>暗房琥珀</button>
             <button type="button" data-temperature="3200"><span>3200K</span>暖一点</button>
             <button type="button" data-temperature="5000"><span>5000K</span>原色</button>
             <button type="button" class="lt-close" aria-label="关闭灯箱">×</button>

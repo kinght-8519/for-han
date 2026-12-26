@@ -52,15 +52,23 @@
       float grain=fbm(q*6.7+vec2(1.72,-.63)*uP);
       float pore=vnoise(q*78.-uP*3.);
       float d=length(q)-r+(.206*(grain-.5)+.039*(pore-.5))*smoothstep(0.,.13,uP);
-      float band=.006+.019*grain;
-      float gate=smoothstep(-.008,.007,d);
-      float burn=1.-smoothstep(.012,.068,d);
-      vec3 charred=vec3(.136,.044,.011)*(.5+grain);
-      vec3 rim=mix(raw,charred,burn);
-      rim=mix(art,rim,gate);
-      float heat=(.71+.45*pore)*smoothstep(0.,.028,uP)*(1.-smoothstep(.87,1.,uP));
-      rim+=heat*(vec3(.91,.22,.032)*exp(-abs(d)*34.)+vec3(1.,.63,.158)*exp(-abs(d)*132.)
-           +vec3(1.,.93,.67)*exp(-abs(d+.003)*346.)+vec3(.61,.205,.015)*exp(-abs(d-band)*225.)*pore);
+      float gate=smoothstep(-.005,.004,d);
+      vec3 rim=mix(art,raw,gate);
+      if(d>-.14 && d<.14){
+        // 片基先焦黄卷缩，炭线后才是白热的乳剂。外圈薄厚随纤维变化。
+        float cell=vnoise(q*vec2(172.,218.)+grain*5.);
+        float band=.009+.021*grain+.011*pore;
+        float skin=d/band+.17*(cell-.5);
+        float heat=smoothstep(0.,.028,uP)*(1.-smoothstep(.87,1.,uP));
+        float amber=smoothstep(.5,.97,skin)*(1.-smoothstep(1.,1.43,skin));
+        float charLine=smoothstep(1.25,1.48,skin)*(1.-smoothstep(1.48,1.94,skin));
+        vec3 roll=vec3(.48,.18,.028)*amber*(.44+.9*pore)+vec3(.074,.021,.009)*charLine;
+        vec3 fire=vec3(.94,.24,.031)*exp(-abs(d)*43.)*(.51+.64*pore)
+                 +vec3(1.,.65,.16)*exp(-abs(d)*144.)
+                 +vec3(1.,.97,.76)*exp(-abs(d+.002)*395.);
+        fire+=vec3(1.,.72,.32)*amber*smoothstep(.64,.83,cell);
+        rim+=heat*(roll+fire)*(1.-smoothstep(.09,.14,abs(d)));
+      }
       // 眼镜和脸颊通过同一次短溶解显影，不让高热边界逐像素切过五官。
       vec3 faces=mix(raw,art,smoothstep(.34,.56,uP));
       fragColor=vec4(mix(faces,rim,safe),1.);
@@ -263,6 +271,36 @@
       g.addColorStop(0,'#fff3d936'); g.addColorStop(.52,'#ffebc515'); g.addColorStop(1,'#fff8e500');
       c.globalAlpha = light; c.fillStyle = g; c.fillRect(-r,-r,r*2,r*2); c.restore();
     }
+    // 两侧放映尘束朝银幕亮心收窄，越靠近片门，暖尘越亮。两副眼镜留在暗部。
+    function projector(close) {
+      const power=ease(charge/.44)*(1-ease(close/.86));
+      if (!power) return;
+      c.save(); guard(portrait); c.globalCompositeOperation='screen';
+      for (const side of [-1,1]) {
+        const dx=side*(.58-.085*charge)*w, dy=(-.31+.022*side)*h;
+        const length=Math.hypot(dx,dy), width=(.145-.073*charge)*h;
+        c.save(); c.translate(X*w,Y*h); c.rotate(Math.atan2(dy,dx));
+        const g=c.createLinearGradient(0,0,length,0);
+        g.addColorStop(0,'#fff5db00'); g.addColorStop(.29,'#ffd99566');
+        g.addColorStop(.78,'#ffe7b8ae'); g.addColorStop(1,'#fff8ee00');
+        c.fillStyle=g;
+        for (let j=0;j<22;j++) {
+          const mid=(S.hash1(j+24)-.5)*1.76, half=j<6?.24:.012+.09*S.hash1(j+83);
+          c.globalAlpha=power*(j<6?.056:.025+.068*S.hash1(j+45));
+          c.beginPath(); c.moveTo(0,(mid-half)*width); c.lineTo(length,0);
+          c.lineTo(0,(mid+half)*width); c.closePath(); c.fill();
+        }
+        c.fillStyle='#fff0c4';
+        for (let i=0;i<32;i++) {
+          const k=i+side*12, f=.16+.78*S.hash1(k+100);
+          const v=(S.hash1(k+171)-.5)*1.8+.08*Math.sin(k+age*1.6);
+          c.globalAlpha=power*(.17+.46*S.hash1(k+56))*Math.sin(f*Math.PI);
+          c.beginPath(); c.arc(f*length,v*width*(1-f),Math.max(.38,h*(.00065+.0016*S.hash1(k+94))),0,TAU); c.fill();
+        }
+        c.restore();
+      }
+      c.restore();
+    }
     function dimRoom() {
       const amount = ease(charge), close = ease((charge-.69)/.31);
       const x = X*w, y = (.365-.107*amount)*h;
@@ -277,11 +315,11 @@
         slit.addColorStop(0,'#ffefcc'); slit.addColorStop(.24,'#e4a56882'); slit.addColorStop(1,'#df722200');
         c.globalAlpha=.48*Math.sin(close*Math.PI); c.fillStyle=slit; c.fillRect(-r,-r,2*r,2*r);
       }
-      c.restore();
+      c.restore(); projector(close);
     }
     function contour(p) {
       const path = new Path2D(), r = 1.235*Math.pow(p,1.14);
-      const strength=ease(p/.13);
+      const strength=ease(p/.13), curls=new Path2D(), blisters=new Path2D();
       for (let i=0;i<=560;i++) {
         const a = TAU*i/560, cs = Math.cos(a), sn = Math.sin(a);
         // 沿径向反推着火边缘；第二次取样校正大块熔蚀的向内折返。
@@ -289,20 +327,31 @@
         const next=r-strength*emulsion(first*cs,first*sn,p);
         const d = h*Math.max(0,.34*first+.66*next);
         path.lineTo(X*w+d*cs,Y*h+d*sn);
+        const cell=noiseAt(first*78*cs-p*3,first*78*sn-p*3);
+        const lip=d+h*(.016+.018*cell), x=X*w+lip*cs, y=Y*h+lip*sn;
+        if (i===0 || cell<.35) curls.moveTo(x,y); else curls.lineTo(x,y);
+        if (cell>.69 && i%3===0) {
+          const radius=h*(.0018+.009*(cell-.69));
+          blisters.moveTo(x+radius,y); blisters.arc(x,y,radius,0,TAU);
+        }
       }
-      path.closePath(); return path;
+      path.closePath(); return {path,curls,blisters};
     }
     function drawFilm(dark,p) {
       if (p===1) { c.drawImage(art,0,0,w,h); return; }
       if (dark<1) c.drawImage(raw,0,0,w,h);
       c.globalAlpha = dark; c.fillStyle = '#000'; c.fillRect(0,0,w,h); c.globalAlpha = 1;
       if (!p) return;
-      const path = contour(p);
+      const {path,curls,blisters} = contour(p);
       c.save();
-      c.lineJoin = 'round'; c.globalAlpha = ease(p/.04)*(1-ease((p-.87)/.13));
-      for (const [width,color] of [[.112,'#521c0a47'],[.074,'#2b0e04ed'],[.046,'#a54d15'],[.033,'#5e1b0a'],[.024,'#f58523'],[.011,'#ffd570'],[.005,'#fffce2']]) {
+      c.lineJoin = 'round'; c.globalAlpha = ease(p/.028)*(1-ease((p-.87)/.13));
+      for (const [width,color] of [[.132,'#521c0a47'],[.092,'#2b0e04ed'],[.067,'#783109'],[.045,'#601a06'],[.029,'#db4e0d'],[.017,'#ff9929'],[.009,'#ffe397']]) {
         c.lineWidth = Math.max(.75,h*width); c.strokeStyle = color; c.stroke(path);
       }
+      c.lineWidth=Math.max(.66,h*.006); c.strokeStyle='#f587258c'; c.stroke(curls);
+      c.lineWidth=Math.max(.5,h*.0016); c.strokeStyle='#ffd16f'; c.stroke(blisters);
+      c.fillStyle='#5d1a08'; c.fill(blisters);
+      c.lineWidth=Math.max(1,h*.005); c.strokeStyle='#fffce2'; c.stroke(path);
       c.globalAlpha = 1; c.clip(path); c.drawImage(art,0,0,w,h); c.restore();
       c.save(); c.globalCompositeOperation = 'destination-out'; c.drawImage(faceMask,0,0,w,h);
       c.globalCompositeOperation = 'destination-over'; c.globalAlpha = ease((p-.34)/.22);
@@ -340,6 +389,7 @@
     function render() {
       if (dead) return;
       c.clearRect(0,0,w,h);
+      if (!gpu && glow) glow.style.opacity=phase==='vacuum' || flashes>0 ? '0':'1';
       if (phase==='vacuum' || flashes>0) {
         c.fillStyle = flashes ? '#fff' : '#000'; c.fillRect(0,0,w,h);
         if (flashes) flashes--;
@@ -360,7 +410,16 @@
       }
       if (light>.003 && phase==='explore') beam();
       if (charge && !still) dimRoom();
-      if (!still && p>0 && age<1.92 && (fromBlack || p<1)) { blister(p); embers(); }
+      if (!still && p>0 && age<1.92 && (fromBlack || p<1)) {
+        // 闪白只占两次绘制。第三帧起余像缩回银幕上半幅，避免骤然再黑一帧。
+        if (fromBlack && age<.19) {
+          const k=1-ease(age/.19), r=h*(.19+.28*k);
+          const g=c.createRadialGradient(X*w,Y*h,0,X*w,Y*h,r);
+          g.addColorStop(0,'#ffffed'); g.addColorStop(.29,'#ffdf9eac'); g.addColorStop(1,'#ff7a1600');
+          c.save(); guard(couple); c.globalAlpha=k; c.fillStyle=g; c.fillRect(0,0,w,h); c.restore();
+        }
+        blister(p); embers();
+      }
     }
     function destroy() {
       if (dead) return;

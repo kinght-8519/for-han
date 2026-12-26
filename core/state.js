@@ -4,7 +4,7 @@
   const params = new URLSearchParams(location.search);
   const data = window.__CINEMA_DATA__, { scenes } = data;
   const events = new Map(), plugins = new Map(), rituals = new Map(), roots = new Map();
-  const stack = [];
+  const stack = [], returnFocus = new Map();
   const unit = p => Math.max(0, Math.min(1, Number(p) || 0));
   const prefersQuiet = matchMedia('(prefers-reduced-motion: reduce)');
   function visit() {
@@ -109,10 +109,19 @@
   function closeRitual(name=stack.at(-1)) {
     const i=stack.indexOf(name);
     if (i<0) return;
+    const wasTop=i===stack.length-1;
     stack.splice(i,1);
-    const root=getOverlayRoot(name);
+    const root=getOverlayRoot(name), trigger=returnFocus.get(name);
+    returnFocus.delete(name);
     try { rituals.get(name)?.close?.(); } finally {
-      root.hidden=true; root.inert=false; syncLayers(); state.emit('ritual:close',{name});
+      root.hidden=true; root.inert=false; syncLayers();
+      // 先解开下层的交互锁，再把焦点交还入口。保留散场原节点与放映结束时的静音状态。
+      if (wasTop && $('filmLayer').hidden) {
+        const parent=stack.length ? getOverlayRoot(stack.at(-1)) : $('galleryMain');
+        if (trigger && parent.contains(trigger)) trigger.focus({preventScroll:true});
+        if (stack.length && !parent.contains(document.activeElement)) parent.focus({preventScroll:true});
+      }
+      state.emit('ritual:close',{name});
     }
   }
   function closeAllRituals() { [...stack].reverse().forEach(closeRitual); }
@@ -122,10 +131,17 @@
     C.nav.stopAutoCinema();
     if (C.scene.id==='S02') C.instance?.triggerAction?.('cancelCharge');
     if (!$('filmLayer').hidden) closeFilm();
+    // 从吊坠直接请求回到第四幕时，只退上层，避免再次亮灯、重播音效。
+    if (name==='ending_trilogy' && Number(opts.stage)===4 && stack.includes(name) && getOverlayRoot(name).dataset.stage==='4') {
+      while (stack.at(-1)!==name && stack.length) closeRitual();
+      return true;
+    }
     for (const prev of [...stack].reverse()) {
       if (prev!=='ending_trilogy' || name===prev) closeRitual(prev);
     }
-    const root=getOverlayRoot(name); stack.push(name);
+    const root=getOverlayRoot(name);
+    returnFocus.set(name,document.activeElement);
+    stack.push(name);
     root.style.zIndex=String(100+stack.length); root.hidden=false;
     const args={activeSceneId:state.activeSceneId,...opts};
     syncLayers();
@@ -297,7 +313,8 @@
     }
     const forcedTicket=params.get('preload')==='1' || params.get('ticket')==='1';
     const dragon=params.get('dragon')==='1';
-    const auto=params.get('autoplay')==='1', ritual=params.get('ritual');
+    const spliced=params.get('spliced')==='1';
+    const auto=params.get('autoplay')==='1', ritual=params.get('ritual') || (spliced?'mobius_splice':null);
     const requested=scenes.find(s=>s.id===params.get('scene'));
     const direct=!forcedTicket && (dragon || auto || requested || ritual);
     $('ticketCurtain').hidden=!!direct;
@@ -310,8 +327,12 @@
       if (direct && !dragon && ritual) {
         const stage=Number(params.get('stage'));
         const opts=[1,2,3,4].includes(stage)?{stage}:{};
-        // 快捷参数只作用于这次直达；重映后再接片，仍从两段原片开始。
-        if (ritual==='mobius_splice') opts.spliced=params.get('spliced')==='1';
+        // 定格只作用于首次直达；重映和片尾再次进入时，恢复完整放映。
+        if (ritual==='mobius_splice') {
+          const phase=params.get('phase');
+          if (['wall','ribbon','flow','pendant'].includes(phase)) opts.phase=phase;
+          opts.spliced=spliced;
+        }
         openRitual(ritual,opts);
       }
     }

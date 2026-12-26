@@ -25,7 +25,8 @@
   ${lib}
   void main() {
     vec2 uv = vec2(gl_FragCoord.x/uSize.x, 1.-gl_FragCoord.y/uSize.y);
-    vec2 q = coverUV(uv, uSize.x/uSize.y, 1.5);
+    // 视口已按母版锁定，物理像素取整不应再削掉窄边。
+    vec2 q = coverUV(uv, 1.5, 1.5);
     vec3 a = texture(uPhoto,q).rgb;
     if(uP<=0.) { fragColor=vec4(a,1.); return; }
     vec3 b = texture(uArt,q).rgb;
@@ -101,8 +102,9 @@
       sc.fillStyle=g; sc.fillRect(-1.28,-1.28,2.56,2.56); sc.restore();
     }
     const seam=new Path2D(), strip=new Path2D(), hairs=new Path2D(), pulp=new Path2D();
+    const profile=new Float32Array(1025);
     for (let j=0;j<=1024;j++) {
-      const x=1536*edge(j/1024), n=seed(j);
+      const x=profile[j]=1536*edge(j/1024), n=seed(j);
       seam.lineTo(x,j); strip.lineTo(x,j); pulp.lineTo(x+1+3*n,j);
       if (!(j%3)) { hairs.moveTo(x,j); hairs.quadraticCurveTo(x-5,j+1,x-2-14*n,j+seed(j+41)*6-3); }
     }
@@ -116,6 +118,7 @@
     const dust = Array.from({ length: 32 }, (_, i) => [seed(i), seed(i + 60), seed(i + 120), seed(i + 180)]);
     let w = 1, h = 1, p = 0, t = 0, speed = 0, flash = 0, pointer = .5;
     let drag = null, tween = null, dirty = true, dead = false, reportTime = 0, last = '';
+    let tension=0, pull=0;
     const state = () => ({ progress: p, energy: clamp(speed + flash), phase: p === 0 ? 'raw' : p === 1 ? 'art' : 'peel',
       renderBackend: gpu ? 'webgl2' : 'canvas2d' });
     function report(force) {
@@ -129,7 +132,7 @@
       if (p === n) return;
       speed = n === 0 ? 0 : Math.max(speed, Math.min(1, Math.abs(n - p) * 16));
       p = n; dirty = true;
-      if (p === 0) flash = 0;
+      if (p === 0) flash=tension=pull=0;
       report(p === 0 || p === 1);
     }
     function setProgress(x) { tween = null; apply(x); }
@@ -178,7 +181,14 @@
     function update(dt) {
       if (dead) return;
       reportTime += dt; speed *= Math.exp(-dt * 6); flash = Math.max(0, flash - dt * .74);
-      if (!reduce.matches && p > 0) t += dt;
+      if (!reduce.matches && p > 0) {
+        t += dt;
+        // 指下胶层张开，松手后纸背有一次小幅回落。只有纸边形变，影像始终贴合母版。
+        const target=clamp(.82*speed+(drag?.dir ? .25 : 0));
+        const decay=Math.exp(-12*dt), s=Math.sin(16*dt)/16, c=Math.cos(16*dt), d=tension-target;
+        tension=target+decay*(d*c+(pull+12*d)*s);
+        pull=decay*(pull*c-(400*d+12*pull)*s);
+      }
       if (tween) {
         const u = clamp((tween.age += dt) / tween.duration);
         apply(tween.from + (tween.to - tween.from) * ease(u));
@@ -211,10 +221,23 @@
       fx.save(); fx.lineCap='round'; fx.lineJoin='round'; fx.globalAlpha=opacity;
       // 裂口下方先见阴影，再露出墙纸背面的粉色胶层、纤维和卷翘处的窄亮面。
       fx.save(); fx.translate(1536*r,0);
-      const curl=reduce.matches?0:6*speed;
-      for (const [dx,width,ink] of [[-8,26+curl,'#42181321'],[-5,13+curl,'#42181334'],[4,10+curl,'#d98f779c'],[2,7,'#ffd6be']]) {
-        fx.save(); fx.translate(dx,0); fx.strokeStyle=ink; fx.lineWidth=width; fx.stroke(seam); fx.restore();
+      const curl=reduce.matches?0:clamp(tension), center=pointer*1024;
+      for (const [dx,dy,width,ink] of [[-10-4*curl,6,31+11*curl,'#50271d1c'],[-8,3,17+4*curl,'#451d1725'],
+          [-5,1,7,'#3813114f'],[4,0,11,'#c979628c']]) {
+        fx.save(); fx.translate(dx,dy); fx.strokeStyle=ink; fx.lineWidth=width; fx.stroke(seam); fx.restore();
       }
+      // 卷边从胶层到亮脊再翻回阴面，沿手指所在的纸段张开，两端仍粘着墙。
+      const fold=new Path2D(), ridge=new Path2D();
+      for (let j=0;j<=1024;j+=4) {
+        const d=(j-center)/205, lift=8+2*seed(j>>5)+curl*(4+22/(1+d*d));
+        fold.lineTo(profile[j]+lift,j); ridge.lineTo(profile[j]+lift*.72,j);
+      }
+      for (let j=1024;j>=0;j-=4) fold.lineTo(profile[j],j);
+      fold.closePath();
+      fx.fillStyle='#df9579'; fx.fill(fold); fx.save(); fx.clip(fold);
+      fx.lineWidth=11+curl*10; fx.strokeStyle='#ffdbb7'; fx.stroke(ridge);
+      fx.lineWidth=3.3+curl*1.7; fx.strokeStyle='#fff6d7'; fx.stroke(ridge);
+      fx.lineWidth=6; fx.strokeStyle='#99594688'; fx.stroke(fold); fx.restore();
       fx.fillStyle='#fff4db'; fx.fill(pulp); fx.strokeStyle='#fffbe5e6'; fx.lineWidth=1.14; fx.stroke(hairs); fx.restore();
       for (let i = 0; i < 14; i++) {
         const y = i < 8 ? .31 + .052 * seed(i) : .87 + seed(i) * .105;
@@ -231,9 +254,31 @@
     // 原画车窗的逆透视斜率与两枚前灯。光从远端车厢掠过，沿桥轨收走。
     const windows=[[685,398,7,15],[704,391,9,16],[728,386,10,18],[745,382,11,19],[766,377,15,21],
       [782,373,12,20],[797,368,13,20],[816,365,16,24],[836,358,19,25],[923,343,15,27],[944,342,17,28],[971,342,19,28]];
+    function breath(r,pass) {
+      // 桥面上方的水汽只随车头亮起；斜掠的散焦花影留在天光和车身旁。
+      const reveal=smooth(.61,.78,r), beam=Math.exp(-(((pass-.98)*4.1)**2));
+      if (!reveal) return;
+      fx.save(); fx.globalCompositeOperation='screen';
+      fx.save(); fx.translate(964+16*beam,410); fx.rotate(-.12); fx.scale(1,.32);
+      const vapor=fx.createRadialGradient(0,0,0,0,0,175);
+      vapor.addColorStop(0,'#fff4dd'); vapor.addColorStop(.43,'#ffe9d7ad'); vapor.addColorStop(1,'#ffe5da00');
+      fx.fillStyle=vapor; fx.globalAlpha=reveal*(.064+.18*beam+.047*speed); fx.fillRect(-175,-175,350,350); fx.restore();
+      for (let i=0;i<5;i++) {
+        const [offset,phase,depth]=dust[i+23], q=fract(t*(.092+.045*depth)+phase+p*.45);
+        const x=733+offset*161+q*226, y=422-216*q-62*offset;
+        const a=reveal*smooth(.015,.09,r-x/1536)*Math.sin(Math.PI*q)**2*safe(x/1536,y/1024);
+        if (a<.005) continue;
+        fx.save(); fx.translate(x,y); fx.rotate(-.75); fx.scale(1,.5);
+        const radius=13+26*depth, g=fx.createRadialGradient(0,0,0,0,0,radius);
+        g.addColorStop(0,'#ffe2db'); g.addColorStop(.46,'#ffb4c5b0'); g.addColorStop(1,'#ff98bc00');
+        fx.globalAlpha=a*(.22+.18*beam); fx.fillStyle=g; fx.fillRect(-radius,-radius,radius*2,radius*2); fx.restore();
+      }
+      fx.restore();
+    }
     function train(r) {
       const u=fract(.105*t+.57*p), pass=u*1.54-.2;
       if (r<.415) return;
+      breath(r,pass);
       fx.save(); fx.globalCompositeOperation='lighter';
       for (const [x,y,w,h] of windows) {
         const a=smooth(0,.07,r-x/1536)*safe(x/1536,y/1024);

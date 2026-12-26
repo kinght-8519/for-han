@@ -38,10 +38,15 @@
       vec2 ray=vec2(x*18.,y*112.);
       float swell=vnoise(ray+vec2(time*.51,-time*.63))-.5;
       float fine=vnoise(ray*vec2(1.67,2.7)+vec2(-time*.72,0.)+swell)-.5;
-      vec2 shift=vec2(swell*.005,fine*.0027+swell*.003)*pool*progress*(1.+gust*.6);
+      // 远处水面只碎光，近处整道浪脊抬升，短浪搭在长浪上。
+      float nearWater=smoothstep(.35,.87,y);
+      float lift=sin(13.*x+23.*y-time*1.12)+.42*sin(25.*x-11.*y+time*.81);
+      vec2 shift=vec2(.0036*swell+.0013*lift,.0019*fine+.0022*swell+.0034*nearWater*lift);
+      shift*=pool*progress*(1.+gust*.5)*(.42+.58*nearWater);
       vec3 ink=texture(sea,coverUV(uv+shift,uSize.x/uSize.y,1.5)).rgb;
-      float gold=exp(-pow(abs(x-.152-.09*y)*13.,2.))*smoothstep(.28,.69,ink.r)*pool;
-      ink+=vec3(.32,.22,.095)*gold*smoothstep(.13,.52,fine+swell*.45+bristle*.14)*progress;
+      float sunPath=.154+.084*nearWater+.008*lift;
+      float gold=exp(-pow(abs(x-sunPath)*(24.-11.*nearWater),2.))*smoothstep(.28,.69,ink.r)*pool;
+      ink+=vec3(.34,.225,.091)*gold*smoothstep(.12,.5,fine+swell*.45+bristle*.14)*progress;
       color=vec4(mix(src,ink,blend),1.);
     }`;
 
@@ -114,11 +119,13 @@
           const x = i < 12 ? 0 : i < 28 ? .948 : 0;
           const y = i < 12 ? .23 + i*.006 : i < 28 ? .41 + (i-12)*.03 : .79 + (i-28)*.007;
           const span = i < 12 ? Math.min(.183,(.35-y)/.38) : i < 28 ? .052 : Math.min(.48,.19+(y-.79)*1.33);
-          const dx = Math.sin(i*1.42+t*1.35)*.002*p;
-          const dy = Math.cos(t*1.2+i*.52)*.0018*p;
-          c.globalAlpha = .46;
-          c.drawImage(art, x*art.width, y*art.height, span*art.width, .007*art.height,
-            (x+dx)*w, (y+dy)*h, span*w, .007*h);
+          const u=x+.5*span, depth=ease((y-.35)/.52);
+          const lift=Math.sin(13*u+23*y-t*1.12)+.42*Math.sin(25*u-11*y+t*.81);
+          const dx = (.0013*lift+.0009*Math.sin(i*.42+t*.86))*p;
+          const dy = (.0034*depth*lift+.00076*Math.cos(t*1.2+i*.52))*p*(1+.5*energy);
+          c.globalAlpha = .38;
+          c.drawImage(art, (x+dx)*art.width, (y+dy)*art.height, span*art.width, .007*art.height,
+            x*w, y*h, span*w, .007*h);
         }
       }
       c.restore();
@@ -134,6 +141,22 @@
       c.lineTo(.58*w,.958*h); c.lineTo(.736*w,.947*h); c.lineTo(.862*w,.884*h);
       c.lineTo(.955*w,.66*h); c.lineTo(.903*w,.45*h); c.lineTo(.901*w,.266*h);
       c.lineTo(w,.266*h); c.lineTo(w,h); c.lineTo(0,h); c.closePath(); c.clip();
+      // 日轮正下方的窄光路映到脚边，碎金在波面转向的瞬间逐片闪过。
+      const glint=ease((p-.31)/.48);
+      for (let i=0;i<46;i++) {
+        const far=i<20, phase=hash(i+612), k=hash(i+720);
+        const z=far ? .232+.068*k : .843+.156*k;
+        const crest=1.12*t-z*23+phase*2.3;
+        const flash=(.5+.5*Math.cos(crest+phase*6.28))**6;
+        if (flash<.015) continue;
+        const x=(far?.154:.232)+(phase-.5)*(far?.043:.156)+.006*Math.sin(crest);
+        const y=z+(far?.0009:.0032)*Math.sin(crest+.4);
+        const r=(far?.009:.023)*w*(.5+hash(211+i))*(.4+.6*flash);
+        const beam=c.createLinearGradient(x*w-r,0,x*w+r,0);
+        beam.addColorStop(0,'#ffc46500'); beam.addColorStop(.5,'#fffae4'); beam.addColorStop(1,'#ffc46500');
+        c.globalAlpha=glint*(.61+.18*energy)*flash; c.fillStyle=beam;
+        c.beginPath(); c.ellipse(x*w,y*h,r,Math.max(.58,h*(far?.00097:.0016)),.055*Math.sin(crest),0,2*Math.PI); c.fill();
+      }
       for (let i = 0; i < 117; ++i) {
         const k = hash(i+31), z = hash(i+161), far = i < 37, east = i > 98;
         const y = (far ? .233+k*.072 : east ? .36+k*.6 : .795+k*.202) + .002*Math.cos(i+t*.86);
@@ -155,14 +178,19 @@
       for (let i=0;i<6;i++) {
         const east=i>=3, cycle=(hash(i+132)+t*(.13+.04*hash(i+8)))%1;
         const px=east ? .997-.068*cycle : .033+.156*cycle;
-        const py=(east?.41:.661)+.214*hash(i+64)+.033*cycle-.044*Math.sin(cycle*Math.PI);
-        const amount=ease((p-.44)/.43)*Math.sin(cycle*Math.PI)**2;
-        c.save(); c.translate(px*w,py*h); c.rotate(east?-.48:.28);
-        for (let j=0;j<11;j++) {
-          const x=(hash(10*i+j)-.5)*.121*w, y=(hash(j+i*11+57)-.5)*.029*h;
-          c.globalAlpha=amount*(.14+.47*hash(j+66))*(1+energy*.4);
-          c.lineWidth=Math.max(.48,(.00052+.00151*hash(j+44))*h);
-          c.beginPath(); c.moveTo(x,y); c.quadraticCurveTo(x+.012*w,y-.006*h,x+.032*w,y+.001*h); c.stroke();
+        const height=Math.sin(cycle*Math.PI);
+        const py=(east?.41:.661)+.214*hash(i+64)+.033*cycle-.044*height;
+        const amount=ease((p-.44)/.43)*height*height;
+        c.save(); c.translate(px*w,py*h); c.rotate((east?-.48:.28)+.13*Math.cos(cycle*Math.PI));
+        for (let j=0;j<14;j++) {
+          const seed=i*17+j, strand=hash(seed+340), u=hash(seed)-.5;
+          const x=u*.121*w, y=(.054*u*u+.027*(strand-.5)+.008*cycle*strand)*h;
+          const len=(.009+.033*hash(seed+84))*(.56+.44*height)*w;
+          c.globalAlpha=amount*(.14+.49*hash(seed+66))*(1+energy*.36);
+          c.lineWidth=Math.max(.48,(.00052+.00175*hash(seed+44))*h);
+          c.beginPath(); c.moveTo(x,y);
+          c.quadraticCurveTo(x+.28*len,y-.006*h*height,x+.61*len,y-.003*h);
+          c.moveTo(x+.71*len,y-.0026*h); c.lineTo(x+len,y); c.stroke();
         }
         c.restore();
       }

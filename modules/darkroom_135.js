@@ -4,7 +4,8 @@
   const name = 'darkroom_135';
   const unlockTime = Date.parse('2027-12-27T00:00:00+08:00');
   const number = i => String(i + 1).padStart(2, '0');
-  let ctx, root, sheet, roll, viewer, session = 0, midnight, observer;
+  let ctx, root, sheet, roll, viewer, count, session = 0, midnight, observer;
+  const developed = new Set();
   let opened = false, selected = -1, frames = [], previousFocus, thumbnails, touch;
 
   const css = `
@@ -19,7 +20,10 @@
     .d135 .dr-top h2:before{content:'';display:inline-block;width:6px;height:6px;background:#ff7957;box-shadow:0 0 9px 3px #e63c25,0 0 24px 9px #d0211860;border-radius:50%;vertical-align:.22em;margin-right:12px}
     .d135 .dr-top p{font-size:13px;letter-spacing:.06em;color:#d69b8a;margin:6px 0 0;line-height:1.6;text-wrap:balance}
     .d135 .dr-top h2 small{margin-left:15px;font:11px var(--font-mono,monospace);color:#cf9181;letter-spacing:.12em;vertical-align:middle}
-    .d135 .dr-top button{flex:none;letter-spacing:.04em;} 
+    .d135 .dr-status{display:grid;justify-items:end;flex:none}
+    .d135 .dr-count{font:11px/1.4 var(--font-mono,monospace);font-variant-numeric:tabular-nums;letter-spacing:.04em;color:#d79d8bb0;white-space:nowrap}
+    .d135 .dr-splice{margin:16px auto 0;padding:0 16px;min-height:44px;color:#d6a68d;font-size:13px;letter-spacing:.12em}
+    .d135 .dr-splice:is(:hover,:focus-visible){color:#ffe3c4}
     .d135 .dr-exit{height:44px;min-width:44px;font-size:13px;letter-spacing:.12em;color:#efb6a7}
     .d135 .dr-scroll{overflow:auto;touch-action:pan-y;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#752821 transparent;padding-block:5px calc(44px + env(safe-area-inset-bottom))}
     .d135 .dr-sheet{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:clamp(10px,1.4vw,16px) 0}
@@ -31,14 +35,21 @@
     .d135 .dr-num{position:absolute;bottom:4px;left:7%;font:10px/1 var(--font-mono,monospace);color:#d08558;letter-spacing:.1em}
     .d135 .dr-num:after{content:'▸';margin-left:3px;font-size:8px}
     .d135 .dr-bath{display:grid;place-items:center;position:relative;isolation:isolate;aspect-ratio:3/2;overflow:hidden;background:radial-gradient(#331411,#1b0a08);border-radius:2px;box-shadow:inset 0 0 0 1px #7a332830;color:#9a6051;font:12px var(--font-mono,monospace);letter-spacing:.14em}
-    .d135 .dr-bath img{position:absolute;inset:0;height:100%;width:100%;object-fit:contain;opacity:0;filter:sepia(0.8) hue-rotate(-50deg) saturate(1.8) brightness(0.45) contrast(1.15);transition:filter 1.2s ease,opacity .45s;pointer-events:none;background:#170909}
+    @property --dr-front{syntax:'<percentage>';inherits:true;initial-value:0%}
+    .d135 .dr-bath{--film:invert(.94) grayscale(.86) brightness(.32) sepia(1) hue-rotate(-49deg) saturate(2.85) contrast(1.1)}
+    .d135 .dr-bath img{position:absolute;inset:0;height:100%;width:100%;object-fit:contain;opacity:0;filter:var(--film);transition:opacity .45s;pointer-events:none}
     .d135 .dr-bath img.dr-ready{opacity:1}
-    .d135 .dr-bath:after{position:absolute;content:'';inset:0;background:#970d0c27;box-shadow:inset 0 0 12px #1a020355;transition:opacity 1.35s;pointer-events:none}
-    .d135 .dr-wet .dr-bath img{filter:none}
+    .d135 .dr-bath:after{position:absolute;content:'';inset:0;background:#970d0c27;box-shadow:inset 0 0 12px #1a020355;pointer-events:none}
+    .d135 .dr-wet .dr-bath img{filter:sepia(.09) saturate(1.04)}
     .d135 .dr-wet .dr-bath{box-shadow:0 0 12px #ce69431f}
-    .d135 .dr-wet .dr-bath:after{opacity:0;animation:dr-wash 1.3s ease-out}
+    .d135 .dr-wet .dr-bath:after{opacity:0}
     .d135 .dr-wet .dr-num{color:#ffcd8d}
-    @keyframes dr-wash{0%{opacity:.85;clip-path:circle(0% at var(--dx) var(--dy));background:#ffd0a345}100%{opacity:0;clip-path:circle(145% at var(--dx) var(--dy));background:#ffd0a310}}
+    /* 仅在药液掠过时重建红色乳剂层，干透后只留下原图。 */
+    .d135 .dr-wash .dr-bath{animation:dr-spread 1.22s cubic-bezier(.2,.52,.28,1) both}
+    .d135 .dr-wash .dr-bath:after{clip-path:inset(var(--dr-y) var(--dr-x));--edge:radial-gradient(circle farthest-corner at var(--dx) var(--dy),transparent calc(var(--dr-front) - 14%),black calc(var(--dr-front) + 9%));-webkit-mask-image:var(--edge);mask-image:var(--edge);-webkit-backdrop-filter:var(--film);backdrop-filter:var(--film);animation:dr-wash 1.22s ease-in both}
+    .d135 .dr-wash .dr-bath:before{position:absolute;content:'';inset:0;z-index:1;pointer-events:none;background:radial-gradient(circle farthest-corner at var(--dx) var(--dy),transparent calc(var(--dr-front) - 23%),#ffe1af28 calc(var(--dr-front) - 14%),transparent calc(var(--dr-front) - 10%),#ffdab538 var(--dr-front),transparent calc(var(--dr-front) + 9%));animation:dr-wash 1.22s ease-out both}
+    @keyframes dr-spread{from{--dr-front:-10%}to{--dr-front:124%}}
+    @keyframes dr-wash{from{opacity:1}to{opacity:0}}
     .d135 .dr-roll{margin:24px auto 0;max-width:520px;min-height:154px;padding:35px 18px;text-align:center;display:grid;place-content:center;background:#060404;letter-spacing:.12em}
     .d135 .dr-roll:before,.d135 .dr-roll:after{background-size:5% 100%;opacity:.42}
     .d135 .dr-roll p{margin:0 0 9px;font-size:16px;line-height:1.8}
@@ -59,7 +70,7 @@
     .d135 .dr-foot small{font:11px var(--font-mono,monospace);letter-spacing:.18em;color:#c7846c}
     .d135 .dr-foot p{font-size:15px;letter-spacing:.08em;margin:6px 0;line-height:1.6}
     @media(max-width:720px){.d135 .dr-sheet{grid-template-columns:repeat(3,minmax(0,1fr))}.d135 .dr-top h2{letter-spacing:.1em}}
-    @media(prefers-reduced-motion:reduce){.d135 *,.d135 *:after{animation:none!important;transition:none!important}}
+    @media(prefers-reduced-motion:reduce){.d135 *,.d135 *:before,.d135 *:after{animation:none!important;transition:none!important}}
   `;
 
   function init(context) {
@@ -73,8 +84,10 @@
     document.head.append(style);
     root.innerHTML = `
       <div class="dr-room">
-        <div class="dr-top"><div><h2>暗房<small>135 / 48</small></h2><p>我把照片放在这里，你慢慢看。</p></div><button type="button" class="dr-exit">回到放映厅</button></div>
-        <div class="dr-scroll"><div class="dr-tray"><div class="dr-sheet" role="group" aria-label="轻触一格"></div><div class="dr-roll" aria-live="polite"></div></div></div>
+        <div class="dr-top"><div><h2>暗房<small>135 / 48</small></h2><p>我把照片放在这里，你慢慢看。</p></div>
+          <div class="dr-status"><button type="button" class="dr-exit">回到放映厅</button><span class="dr-count">已显影 0 / 48</span></div></div>
+        <div class="dr-scroll"><div class="dr-tray"><div class="dr-sheet" role="group" aria-label="轻触一格"></div><div class="dr-roll" aria-live="polite"></div>
+          <button type="button" class="dr-splice">把这些格卷成一枚环 →</button></div></div>
       </div>
       <div class="dr-viewer" role="dialog" aria-modal="true" aria-label="放大印样" hidden>
         <button type="button" class="dr-exit">收起</button><div class="dr-printarea"></div>
@@ -83,6 +96,13 @@
     sheet = root.querySelector('.dr-sheet');
     roll = root.querySelector('.dr-roll');
     viewer = root.querySelector('.dr-viewer');
+    count = root.querySelector('.dr-count');
+    root.querySelector('.dr-splice').onclick = () => ctx.nav.openRitual('mobius_splice');
+    const dry = e => {
+      if (e.animationName === 'dr-spread') e.target.closest('.dr-frame')?.classList.remove('dr-wash');
+    };
+    sheet.addEventListener('animationend', dry);
+    sheet.addEventListener('animationcancel', dry);
     root.querySelector('.dr-exit').onclick = () => ctx.nav.closeRitual(name);
     viewer.querySelector('.dr-exit').onclick = hidePhoto;
     viewer.querySelector('.dr-printarea').onclick = e => { if (e.target.tagName !== 'IMG') hidePhoto(); };
@@ -117,11 +137,26 @@
 
   function develop(target, event) {
     const cell = target?.closest('.dr-frame');
-    if (!cell || !sheet.contains(cell) || cell.classList.contains('dr-wet')) return;
-    expose(frames[Number(cell.dataset.index)]);
+    if (!opened || !cell || !sheet.contains(cell)) return;
+    const frame = frames[Number(cell.dataset.index)];
+    if (!frame?.url || frame.touched || cell.classList.contains('dr-wet')) return;
+    frame.touched = true;
     const box = cell.firstElementChild.getBoundingClientRect();
-    cell.style.setProperty('--dx', event ? `${event.clientX - box.left}px` : '50%');
-    cell.style.setProperty('--dy', event ? `${event.clientY - box.top}px` : '50%');
+    const percent = v => `${Math.min(1, Math.max(0, v)) * 100}%`;
+    cell.style.setProperty('--dx', event && box.width ? percent((event.clientX - box.left) / box.width) : '50%');
+    cell.style.setProperty('--dy', event && box.height ? percent((event.clientY - box.top) / box.height) : '50%');
+    expose(frame);
+    if (frame.ready) printFrame(frame);
+  }
+
+  function printFrame({cell}) {
+    // 同一次入场保留显影进度；翻看大图、返回暗房均不重复计数。
+    const index = cell.dataset.index;
+    if (!developed.has(index)) {
+      developed.add(index);
+      count.textContent = `已显影 ${developed.size} / 48`;
+      if (!matchMedia('(prefers-reduced-motion: reduce)').matches) cell.classList.add('dr-wash');
+    }
     cell.classList.add('dr-wet');
   }
 
@@ -133,7 +168,19 @@
     const img=new Image();
     img.decoding='async';
     img.alt='';
-    img.onload=()=>img.classList.add('dr-ready');
+    img.onload=()=>{
+      if (!opened || !sheet.contains(frame.cell)) return;
+      // 原片完整装进 3:2 片窗；反相只作用于乳剂，竖照两边的黑片基保持原色。
+      const bath = img.parentElement;
+      const ratio = img.naturalWidth / img.naturalHeight / 1.5;
+      bath.style.setProperty('--dr-x', `${50 * Math.max(0, 1 - ratio)}%`);
+      bath.style.setProperty('--dr-y', `${50 * Math.max(0, 1 - 1 / ratio)}%`);
+      bath.style.background = '#170909';
+      bath.style.color = 'transparent';
+      frame.ready = true;
+      img.classList.add('dr-ready');
+      if (frame.touched || developed.has(frame.cell.dataset.index)) printFrame(frame);
+    };
     img.onerror=()=>{ frame.url=''; img.remove(); };
     frame.cell.firstElementChild.append(img);
     img.src=frame.url;

@@ -3,7 +3,7 @@
 
   const name = 'electronic_stub';
   const W = 1080, H = 2314;
-  const ink = '#253330', vermilion = '#9a382c', paper = '#f0e4c9';
+  const ink = '#192c29', vermilion = '#902d22', paper = '#f4e8ce';
   const serif = '"Songti SC", "STSong", "Noto Serif CJK SC", SimSun, serif';
   const mono = '"Courier New", monospace';
   const first = '第 1 场 · 仅此一席', second = '第 2 场 · 旁边我给你留了座';
@@ -123,15 +123,19 @@
       pulp.addColorStop(1,'transparent');
       g.fillStyle=pulp; g.fillRect(x-r,y-r,r*2,r*2);
     }
-    for (let i=0;i<16500;i++) {
-      const x=rand()*W, y=rand()*H, angle=rand()*Math.PI, size=2+rand()*11;
-      g.strokeStyle = rand()>.47 ? '#61401315' : '#fff9e526';
-      g.lineWidth=.5+rand(); g.beginPath(); g.moveTo(x,y);
-      g.lineTo(x+Math.cos(angle)*size,y+Math.sin(angle)*size); g.stroke();
+    // 纤维偶尔成束，在浅色纸面上留下有弯折的毛边。
+    for (let i=0;i<18000;i++) {
+      const x=rand()*W, y=rand()*H, angle=rand()*Math.PI, size=2+rand()**2*16;
+      const dx=Math.cos(angle)*size, dy=Math.sin(angle)*size;
+      g.strokeStyle = rand()>.47 ? '#61401322' : '#fff9e52c';
+      g.lineWidth=.45+rand(); g.beginPath(); g.moveTo(x,y);
+      g.quadraticCurveTo(x+dx*.5-dy*.16,y+dy*.5+dx*.16,x+dx,y+dy);
+      if (i%9===0) { g.moveTo(x+1,y+2); g.lineTo(x+.8*dx,y+.8*dy); }
+      g.stroke();
     }
     const sheet = g.getImageData(0,0,W,H), data=sheet.data;
     for (let i=0;i<data.length;i+=4) {
-      const grain=(rand()+rand()-1)*16 + (data[i]<115 && rand()<.017 ? 57 : 0);
+      const grain=(rand()+rand()-1)*(data[i]<115 ? 14 : 23) + (data[i]<115 && rand()<.014 ? 52 : 0);
       data[i]+=grain; data[i+1]+=grain; data[i+2]+=grain;
     }
     g.putImageData(sheet,0,0);
@@ -141,16 +145,28 @@
   function emboss(g) {
     const mark=ctx.data.mobiusMark;
     g.save();
-    g.translate(780,1820); g.scale(.51,.51);
-    const foil=g.createLinearGradient(28,35,192,162);
-    ['#777d80','#cfcdc1','#858989','#b5b7b1','#757b80'].forEach((color,i)=>foil.addColorStop(i/4,color));
-    g.globalAlpha=.82; g.lineJoin='round';
+    g.translate(755,1777); g.scale(.77,.77);
+    const foil=g.createLinearGradient(49,67,172,170);
+    ['#68727a','#e3e5dd','#7a858e','#f5f6eb','#9fa7aa','#56606b','#e4e5dc'].forEach((color,i)=>foil.addColorStop(i/6,color));
+    const satin=g.createLinearGradient(123,180,178,65);
+    ['#868f95','#c3c8c8','#a2abb1','#eef0e6'].forEach((color,i)=>satin.addColorStop(i/3,color));
+    g.globalAlpha=.9; g.lineJoin='round';
     for (const key of ['left','right','clasp']) {
       const path=new Path2D(mark[key]);
-      g.save(); g.translate(0,3); g.strokeStyle='#fffae6'; g.lineWidth=3; g.stroke(path); g.restore();
-      g.fillStyle=foil; g.fill(path); g.strokeStyle='#676f73'; g.lineWidth=1.4; g.stroke(path);
+      g.save(); g.translate(0,2.5); g.strokeStyle='#fffbed'; g.lineWidth=3; g.stroke(path); g.restore();
+      g.fillStyle=key==='right' ? satin : foil; g.fill(path);
+      g.strokeStyle='#636c73'; g.lineWidth=1.5; g.stroke(path);
+      if (key==='right') {
+        g.fillStyle='#606a75'; g.fill(new Path2D(mark.bevel));
+        g.strokeStyle='#fffdf3'; g.lineWidth=2; g.stroke(new Path2D(mark.rim));
+      }
     }
-    g.strokeStyle='#fff9e7'; g.lineWidth=2; g.stroke(new Path2D(mark.rim));
+    // 斜扣内压十个小圆窝，亮点向左上偏半个印点。
+    for (let i=0;i<10;i++) {
+      const x=139+3*i, y=77-56*i/9;
+      g.beginPath(); g.arc(x,y,3.25,0,Math.PI*2); g.fillStyle='#596672'; g.fill();
+      g.beginPath(); g.arc(x-.45,y-.55,2.15,0,Math.PI*2); g.fillStyle='#fffef7'; g.fill();
+    }
     g.fillStyle='#fffcef'; g.fill(new Path2D(mark.flare));
     g.restore();
   }
@@ -182,10 +198,10 @@
     }
     riverside(g,rand);
     rule(1074,4);
-    text('散 场 时 间',83,1155,42,vermilion,serif,true,'left');
+    text('散 场 时 间',83,1155,45,vermilion,serif,true,'left');
     text(time,80,1270,79,ink,mono,true,'left');
     rule(1330);
-    text('场 次 与 座 位',83,1414,42,vermilion,serif,true,'left');
+    text('场 次 与 座 位',83,1414,45,vermilion,serif,true,'left');
     text(revisit ? second : first,80,1541,72,ink,serif,false,'left');
     rule(1609,4);
     g.fillStyle=ink;

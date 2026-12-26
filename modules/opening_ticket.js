@@ -70,49 +70,62 @@
     await background(first);
   }
 
-  // 参数 t 绕轴一周，横向基向量转过半周；接片两端的内外齿孔正好互换。
+  // 与散场银印共用 240×194 母版。环心 (116,116)，从斜扣下端向上排十颗。
   const band=document.createElement('canvas'), ink=band.getContext('2d');
-  function point(t,w=0) {
-    const r=93+w*Math.cos(t/2), shear=w*.82*Math.sin(t/2);
-    return [r*Math.sin(t)+shear*Math.cos(t),.68*(-r*Math.cos(t)+shear*Math.sin(t))];
-  }
+  const gemCenters=Array.from({length:10},(_,i)=>[139+3*i,77-56*i/9]);
   function space(c) {
-    c.setTransform(c.canvas.width/250,0,0,c.canvas.height/180,0,0);
-    c.translate(125,90); c.rotate(-.105);
+    const k=c.canvas.height/202;
+    c.setTransform(k,0,0,k,c.canvas.width/2-116*k,4*k);
   }
-  // 将金属渐层、边线和齿孔栅格化一次；逐帧只裁切弧长和绘制接片反光。
+  // 银带的镜面暗线、磨砂和扣眼只在尺寸变化时重印，慢网等待期间纹理不闪动。
   function prepare() {
     const size=Math.ceil(canvas.clientWidth*Math.min(3,window.devicePixelRatio||1));
-    if (!size || (size===canvas.width && canvas.height===Math.round(size*.72))) return;
+    if (!size || (size===band.width && band.height===Math.round(size*.72))) return;
     canvas.width=band.width=size; canvas.height=band.height=Math.round(size*.72);
     space(ink);
-    const metal=ink.createLinearGradient(-90,-67,97,59);
-    ['#d8b989','#fff3dd','#93847a','#c9c8c3','#f6fbff','#8e8d92','#d9bc90','#fff8ea','#8e8073'].forEach((color,i)=>metal.addColorStop(i/8,color));
-    function strip(a,b,left,right,fill) {
-      const n=Math.max(1,Math.ceil((b-a)*42));
-      ink.beginPath();
-      for (let i=0;i<=n;i++) ink.lineTo(...point(a+(b-a)*i/n,left));
-      for (let i=n;i>=0;i--) ink.lineTo(...point(a+(b-a)*i/n,right));
-      ink.closePath(); ink.fillStyle=fill; ink.fill();
+    const m=C.data.mobiusMark;
+    function silver(x,y,u,v,colors) {
+      const g=ink.createLinearGradient(x,y,u,v);
+      colors.forEach((color,i)=>g.addColorStop(i/(colors.length-1),color));
+      return g;
     }
-    for (const a of [0,Math.PI]) {
-      const b=a+Math.PI;
-      strip(a,b,-11,11,metal);
-      strip(a,b,-10,10,'#30262551');
-      strip(a,b,-6,6,metal);
-      strip(a,b,-5,5,'#30282340');
-      strip(a,b,-.65,.65,'#fff8ee3b');
-      strip(a,b,10,11,'#fff9ed95');
+    function print(d,fill,stroke,width=1) {
+      const path=new Path2D(d);
+      if (fill) { ink.fillStyle=fill; ink.fill(path); }
+      if (stroke) { ink.strokeStyle=stroke; ink.lineWidth=width; ink.stroke(path); }
+      return path;
     }
-    for (let i=0;i<96;i++) {
-      const t=i*tau/96;
-      for (const w of [-8,8]) strip(t+.012,t+.051,w-1.12,w+1.12,'#241f1dd9');
-      if (i%4===0) strip(t,t+.009,-5.8,5.8,'#3c2b205e');
+    ink.lineJoin='round'; ink.lineCap='round';
+    const satin=silver(61,58,162,176,['#a1a2ae','#eaecf1','#c3cad4','#f8f6fc','#a9adb6']);
+    const matte=print(m.left,satin,'#fbf8ed',.85);
+    matte.addPath(print(m.right,silver(153,65,175,175,['#c4c7d2','#efeef6','#bcc1ca','#fcfbfe','#9699a5']),'#f4f6ff',.85));
+    ink.save(); ink.clip(matte);
+    let seed=1227;
+    const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+    for (let i=0;i<3500;i++) {
+      const angle=tau*random(), r=49+24*random(), d=.35+.85*random();
+      ink.fillStyle=i%3?'#fff9':'#4d53665c';
+      ink.fillRect(116+r*Math.cos(angle),116+r*Math.sin(angle),d,d);
     }
-    strip(0,.016,-11,11,'#f3faff');
+    // 以实拍左侧和下弧的两道弯曲暗反光为界，把镜面掀过磨砂面。
+    print('M57 161 C42 109 74 50 144 61 C92 26 16 101 57 161Z',
+      silver(45,105,73,112,['#878393','#fff','#f6f5fb','#52505c','#ececf3','#fff']));
+    print('M72 145 C102 195 168 166 176 141 C173 181 99 219 72 145Z',
+      silver(116,163,126,190,['#878698','#fff','#f7f7fb','#b7bec9','#fbfaff','#9fa3b0']));
+    print(m.bevel,silver(45,110,187,139,['#403f4d','#faf8ff','#9397a0','#fff','#51515c']));
+    print('M81 67 Q56 77 56 94 C59 98 58 107 54 131 Q63 100 61 93 Q53 85 81 67Z M118 172 Q130 185 155 163 Q136 176 118 172Z M177 121 Q184 78 140 55 Q181 82 177 121Z','#282836');
+    print(m.rim,null,'#ffffffe0',1.2);
+    ink.restore();
+    const frame=silver(133,67,150,75.2,['#666978','#f9fbff','#a1a6b5','#59586b','#f4f6ff','#999ba5']);
+    print(m.clasp,frame,'#e9eefa',1.05);
+    for (const [x,y] of gemCenters) {
+      const stone=silver(x-2,y-2,x+2,y+2,['#fff','#a6b7d1','#fff','#eceaff','#818ba6']);
+      ink.beginPath(); ink.arc(x,y,2.89,0,tau);
+      ink.fillStyle=stone; ink.fill(); ink.strokeStyle='#575765'; ink.lineWidth=.72; ink.stroke();
+      ink.fillStyle='#fff'; ink.fillRect(x-1.5,y-1.85,1.8,1.8);
+    }
   }
-  function gleam(t,intensity,radius) {
-    const [x,y]=point(t);
+  function gleam(x,y,intensity,radius) {
     ctx.save(); ctx.translate(x,y); ctx.globalAlpha=intensity;
     const glow=ctx.createRadialGradient(0,0,0,0,0,radius);
     glow.addColorStop(0,'#fff'); glow.addColorStop(.13,'#dbeeffc9'); glow.addColorStop(.42,'#b6d5ff4d'); glow.addColorStop(1,'#abcfff00');
@@ -125,22 +138,24 @@
     if (!ctx || !ink) return;
     prepare();
     const t=shown*tau, age=closed?(now-closed)/1000:0;
-    const flash=closed && !C.reducedMotion ? Math.sin(Math.PI*Math.min(1,age/1.16)) : 0;
+    const flash=closed && age<1.16 && !C.reducedMotion ? Math.sin(Math.PI*age/1.16) : 0;
     ctx.resetTransform(); ctx.clearRect(0,0,canvas.width,canvas.height);
-    ctx.globalAlpha=.14; ctx.drawImage(band,0,0); ctx.globalAlpha=1;
-    ctx.save(); space(ctx);
+    ctx.save();
     if (shown<1) {
-      ctx.beginPath(); ctx.moveTo(0,0); ctx.ellipse(0,0,182,182*.68,0,-Math.PI/2,t-Math.PI/2); ctx.closePath(); ctx.clip();
+      ctx.globalAlpha=.32; ctx.drawImage(band,0,0); ctx.globalAlpha=1;
+      space(ctx); ctx.beginPath(); ctx.moveTo(116,116);
+      ctx.arc(116,116,150,-Math.PI/2,t-Math.PI/2); ctx.closePath(); ctx.clip();
+      ctx.resetTransform();
     }
-    ctx.resetTransform(); ctx.drawImage(band,0,0);
-    if (flash>0) {
-      ctx.globalCompositeOperation='lighter'; ctx.globalAlpha=flash*.52;
-      ctx.shadowColor='#c4e5ff'; ctx.shadowBlur=canvas.width*.036; ctx.drawImage(band,0,0);
-    }
+    ctx.drawImage(band,0,0);
     ctx.restore(); space(ctx);
-    const pulse=C.reducedMotion ? 1 : .88+.12*Math.cos(now*.0026);
-    gleam(t,pulse,shown===1?16+flash*14:12);
-    if (flash>0) gleam(tau*age/1.16,flash*.66,22);
+    const pulse=C.reducedMotion ? .75 : .68+.18*Math.cos(now*.0021);
+    if (!closed) gleam(116+61*Math.sin(t),116-61*Math.cos(t),pulse,14);
+    gleam(...gemCenters[7],pulse*(closed?1:.52),16+flash*13);
+    if (flash>0) {
+      const a=tau*age/1.16+.45;
+      gleam(116+61*Math.sin(a),116-61*Math.cos(a),flash*.85,25);
+    }
   }
   function animate(now) {
     frame=0;
@@ -167,8 +182,9 @@
     started=last=performance.now();
     target=preview ? .68 : ticket ? 1 : 0;
     if (!preview && !ticket) timer=setTimeout(()=>{ if (!closed && !torn) escape.hidden=false; },15000);
-    animate(started);
+    // 在首帧印银和测量票面之前，同步发起主轨预解。
     preload().catch(()=>{ /* 未解码的文件不放行；信号弱时仍可手动入场。 */ });
+    animate(started);
   }
   function enter() {
     if (torn || curtain.hidden || card.disabled) return;
@@ -219,5 +235,5 @@
   }
   for (const event of ['pointerup','pointercancel','lostpointercapture']) card.addEventListener(event,release);
   card.addEventListener('click',e=>{ if (!e.detail) enter(); });
-  C.ticket={open,enter,get blocking(){return !torn && !curtain.hidden;},get progress(){return shown;}};
+  C.ticket={open,enter,gemCenters,get blocking(){return !torn && !curtain.hidden;},get progress(){return shown;}};
 })();

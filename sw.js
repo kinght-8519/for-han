@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  const CACHE_NAME = 'for-han-v3-mobius-1';
+  const CACHE_NAME = 'for-han-v3-mobius-2';
   const scope=self.registration.scope;
   const index=new URL('index.html',scope).href;
   const media=/\.(?:webp|mp3|m4a|json)$/i;
@@ -21,8 +21,11 @@
       while (queue.length) {
         try {
           const url=new URL(queue.shift(),scope);
-          if (!inSite(url) || !pattern.test(url.pathname) || await read(url)) continue;
-          await store(url,await fetch(url,{cache:'force-cache'}));
+          if (!inSite(url) || !pattern.test(url.pathname)) continue;
+          // 新版安装必须重新校验脚本（含 modules/mobius/ 五件），避免复用旧版 HTTP 缓存。
+          const runtime=shell.test(url.pathname);
+          if (!runtime && await read(url)) continue;
+          await store(url,await fetch(url,{cache:runtime?'no-cache':'force-cache'}));
         } catch { /* 某一卷暂缺，不阻断其他卷 */ }
       }
     }
@@ -32,7 +35,7 @@
   async function install() {
     await self.skipWaiting();
     const res=await fetch(index,{cache:'no-cache'});
-    if (!res.ok) return;
+    if (!res.ok) throw new Error('入口不可用，保留当前缓存');
     const html=await res.clone().text();
     await store(index,res);
     const links=html.matchAll(/<(?:script|link)\b[^>]*?\b(?:src|href)=["']([^"']+)["']/gi);
@@ -86,6 +89,7 @@
     // 视频完全交给原生播放器，保留移动端探测首尾两段的请求语义。
     if (req.method!=='GET' || !inSite(url) || /\.mp4$/i.test(url.pathname)) return;
     const home=url.pathname===new URL(scope).pathname || url.pathname===new URL(index).pathname;
+    // 以路径后缀匹配任意深度的脚本和带版本参数的链接，离线按完整网址回退。
     if (home || shell.test(url.pathname)) event.respondWith(networkFirst(event,home?index:req.url));
     else if (media.test(url.pathname)) event.respondWith(cacheFirst(event));
   });

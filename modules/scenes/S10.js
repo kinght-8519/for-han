@@ -9,16 +9,31 @@
     [[-40,508,631],[85,561,707],[180,605,753],[293,657,806],[375,701,831],[471,743,855],[552,770,868],[622,786,877]],
     [[1585,769,912],[1430,836,982],[1250,914,1059],[1080,987,1116],[871,1051,1178]]
   ];
-  // 将每段换算成齿孔节距；35 毫米四齿孔一格，透视远端随片宽缩小。
+  // 片基两边沿原稿锚点作三次插值，预存轮廓和齿孔节距，避免反光在折点跳向。
   const reels = tracks.map(points=>{
     let distance=0;
-    return points.map(([u,a,b],j)=>{
-      if (j) {
-        const [v,c,d]=points[j-1];
-        distance+=Math.hypot(u-v,(a+b-c-d)*.5)/(.136*(b-a+d-c)*.5);
+    const samples=[], border=new Path2D(), rails=new Path2D();
+    for (let j=1;j<points.length;j++) {
+      const left=points[j-1], right=points[j], du=right[0]-left[0];
+      const prev=points[j-2] || left, next=points[j+1] || right;
+      for (let n=j===1 ? 0:1;n<=8;n++) {
+        const f=n/8, u=left[0]+du*f;
+        const edge=k=>{
+          const m=du*(right[k]-prev[k])/(right[0]-prev[0]);
+          const l=du*(next[k]-left[k])/(next[0]-left[0]);
+          return left[k]+(right[k]-left[k])*ease(f)+f*(1-f)*((1-f)*m-f*l);
+        };
+        const a=edge(1), b=edge(2), last=samples.at(-1);
+        // 35 毫米每格四孔，远端孔距随片宽一起收小。
+        if (last) distance+=Math.hypot(u-last.u,(a+b-last.a-last.b)*.5)/(.136*(b-a+last.b-last.a)*.5);
+        samples.push({u,a,b,distance}); border.lineTo(u,a); rails.lineTo(u,a);
       }
-      return {u,a,b,distance};
-    });
+    }
+    rails.moveTo(samples.at(-1).u,samples.at(-1).b);
+    for (let j=samples.length-1;j>=0;j--) {
+      const {u,b}=samples[j]; border.lineTo(u,b); rails.lineTo(u,b);
+    }
+    border.closePath(); return {samples,border,rails};
   });
   const fragment = noise => `#version 300 es
     precision highp float;
@@ -41,7 +56,8 @@
       float side=smoothstep(.115,.32,abs(uv.x-.5));
       float top=1.-smoothstep(.135,.22,uv.y-.34*max(uv.x-.62,0.));
       float low=smoothstep(.56,.84,uv.y+.21*(.4-uv.x));
-      vec2 travel=sway*vec2(.007,.005)*progress*(low*side-top*.65);
+      vec2 margin=smoothstep(vec2(0.),vec2(.04),min(uv,1.-uv));
+      vec2 travel=sway*vec2(.007,.005)*progress*(low*side-top*.65)*margin;
       vec3 art=texture(printFrame,coverUV(uv-travel,uSize.x/uSize.y,1.5)).rgb;
       float lens=length((uv-vec2(.179,.28)-travel*4.)*vec2(1.5,1.));
       float warm=side*exp(-lens*5.)*(.84+.16*sin(clockTime*.51));
@@ -74,19 +90,19 @@
     const end=document.createElement('button');
     end.type='button'; end.textContent='进入散场 · 片尾'; end.disabled=true;
     end.style.cssText=`position:absolute;z-index:6;left:50%;bottom:0;
-      box-sizing:border-box;width:max-content;max-width:100%;min-height:44px;padding:9px 25px;
+      box-sizing:border-box;width:max-content;max-width:100%;min-height:44px;padding:12px 36px;
       font:400 clamp(13px,1.32vw,16px)/1.55 var(--font-serif,serif);letter-spacing:.16em;
-      white-space:nowrap;color:#f3efe7;border:0;border-radius:0;cursor:pointer;touch-action:manipulation;
-      background:radial-gradient(ellipse at 50% 60%,rgba(19,12,7,.81) 24%,transparent 76%);
+      white-space:nowrap;color:#fff2db;border:0;border-radius:0;cursor:pointer;touch-action:manipulation;
+      background:radial-gradient(ellipse at 50% 63%,rgba(19,12,7,.83) 20%,rgba(31,17,9,.55) 43%,transparent 72%);
       text-shadow:0 1px 5px #20120b,0 1px 2px #20120b;opacity:0;visibility:hidden;pointer-events:none;
-      transform:translate(-50%,6px);outline-offset:-3px`;
+      transform:translate(-50%,5px);outline-offset:-3px`;
     container.append(end);
     function syncEnd() {
       const ready=p>=.96 && !drag && held===null && !cancelled && !ctx.state?.isAutoPlaying;
       if (ready===shown || dead) return;
       shown=ready; end.disabled=!ready;
-      end.style.transition=ready && !reduced.matches ? 'opacity 1.12s ease .12s, transform 1.32s cubic-bezier(.2,.72,.23,1)' : 'none';
-      end.style.transform=ready ? 'translate(-50%,0)' : 'translate(-50%,6px)';
+      end.style.transition=ready && !reduced.matches ? 'opacity 1.28s cubic-bezier(.32,0,.18,1) .1s, transform 1.48s cubic-bezier(.18,.68,.23,1)' : 'none';
+      end.style.transform=ready ? 'translate(-50%,0)' : 'translate(-50%,5px)';
       end.style.visibility=ready ? 'visible':'hidden'; end.style.opacity=ready ? '1':'0';
       end.style.pointerEvents=ready ? 'auto':'none';
     }
@@ -132,33 +148,34 @@
     }
     function film(t,x,y) {
       c.save(); c.scale(w/1536,h/1024); c.globalCompositeOperation='screen';
-      for (let i=0;i<tracks.length;i++) {
-        const points=tracks[i], reveal=ease((p-.045-.082*i)/.55);
+      for (let i=0;i<reels.length;i++) {
+        const {samples:reel,border,rails}=reels[i], reveal=ease((p-.045-.082*i)/.55);
         if (!reveal) continue;
         const depth=i<2 ? -.65:1, drift=t*.35+i*2.25;
         const float=reduced.matches ? 0 : Math.sin(drift)*reveal;
-        c.save(); c.translate(depth*(x*10+float*3.6),depth*(y*6-float*1.7));
-        const start=points[0][0], distance=points[points.length-1][0]-start;
+        const focus=.5+.5*Math.cos(t*.39+i*2.05);
+        c.save(); c.translate(depth*(x*10+float*2.7),depth*(y*5-float*1.8));
+        const start=reel[0].u, distance=reel.at(-1).u-start;
         const travel=clamp(reveal+.06)*distance;
         const shine=c.createLinearGradient(start,0,start+travel,0);
-        const spark=clamp(.51+.29*Math.sin(t*.4+i*3.1)+.065*x);
-        shine.addColorStop(0,'#b65a22'); shine.addColorStop(spark-.12,'#d2822e');
-        shine.addColorStop(spark,'#fff4c8'); shine.addColorStop(spark+.1,'#e6a752'); shine.addColorStop(1,'rgba(228,158,63,0)');
-        c.beginPath(); c.rect(start,-100,travel,1400); c.clip();
-        c.beginPath();
-        for (const [u,a] of points) c.lineTo(u,a);
-        for (let j=points.length-1;j>=0;j--) c.lineTo(points[j][0],points[j][2]);
-        c.closePath();
-        c.globalAlpha=reveal*(.14+.22*(1-p)+.065*energy);
-        c.fillStyle=shine; c.fill(); c.lineWidth=1.55; c.strokeStyle=shine; c.stroke();
+        const spark=.48+.26*Math.sin(t*.4+i*3.1)+.057*x;
+        const width=.163-.084*focus;
+        shine.addColorStop(0,'#b65a22'); shine.addColorStop(spark-width,'#d2822e');
+        shine.addColorStop(spark,'#fff4c8'); shine.addColorStop(spark+width,'#e6a752'); shine.addColorStop(1,'#e49e3f00');
+        // 虚焦边只铺低浓度散射，清晰焦面再亮起两条窄反光；不对照片整层模糊。
+        c.globalAlpha=reveal*(.105+.165*(1-p)+.052*energy);
+        c.fillStyle=shine; c.fill(border); c.strokeStyle=shine;
+        c.lineWidth=13-8*focus; c.globalAlpha=reveal*(.052+.027*(1-focus)); c.stroke(rails);
+        c.lineWidth=1.3+1.2*(1-focus); c.globalAlpha=reveal*(.11+.26*focus); c.stroke(rails);
         // 入画时两排透光孔同步走片，停稳后只在原画实孔上留缓慢的反射光。
         const backlit=reveal*(1-ease((p-.42)/.42));
         if (backlit>0) {
-          const reel=reels[i], feed=(t*.61+reveal*4+i*.29)%1;
-          c.globalAlpha=.52*backlit; c.beginPath();
+          const feed=(t*.61+reveal*4+i*.29)%1;
+          c.globalAlpha=(.38+.19*focus)*backlit; c.beginPath();
           for (let j=1;j<reel.length;j++) {
             const a=reel[j-1], b=reel[j];
             for (let k=Math.ceil(a.distance-feed)+feed;k<b.distance;k++) {
+              if ((a.u-start)/travel>1) break;
               const f=(k-a.distance)/(b.distance-a.distance);
               const xx=a.u+(b.u-a.u)*f, top=a.a+(b.a-a.a)*f, bottom=a.b+(b.b-a.b)*f;
               const d=(bottom-top)*.062;
@@ -173,15 +190,23 @@
         }
         c.restore();
       }
-      const glow=c.createRadialGradient(261+x*22,287+y*13,0,261+x*22,287+y*13,320);
-      glow.addColorStop(0,'#ffcb71'); glow.addColorStop(1,'rgba(242,113,31,0)');
-      c.fillStyle=glow; c.globalAlpha=ease((p-.15)/.62)*(.13+.03*Math.sin(.42*t)); c.fillRect(0,0,620,660);
+      const sun=ease((p-.15)/.62), ox=261+x*22, oy=287+y*13;
+      const glow=c.createRadialGradient(ox,oy,0,ox,oy,320);
+      glow.addColorStop(0,'#ffefb2'); glow.addColorStop(.24,'#ffca70'); glow.addColorStop(1,'#f2711f00');
+      c.fillStyle=glow; c.globalAlpha=sun*(.16+.035*Math.sin(.42*t)); c.fillRect(0,0,620,660);
+      // 逆光在左侧屋脊间散开，横向镜晕止于人物头发之前。
+      c.translate(ox,oy); c.rotate(-.075); c.scale(1,.083);
+      const flare=c.createRadialGradient(0,0,0,0,0,310);
+      flare.addColorStop(0,'#fff8d6'); flare.addColorStop(.18,'#ffd58994'); flare.addColorStop(1,'#f8b25300');
+      c.globalAlpha=sun*(.24+.048*Math.sin(t*.63)); c.fillStyle=flare; c.fillRect(-310,-310,620,620);
       c.restore();
     }
     function render() {
       if (dead) return;
       syncEnd();
-      const t=reduced.matches ? 0:time, x=reduced.matches ? 0:panX, y=reduced.matches ? 0:panY;
+      const t=reduced.matches ? 0:time;
+      const x=reduced.matches ? 0:panX+.29*Math.sin(t*.41);
+      const y=reduced.matches ? 0:panY+.42*Math.sin(t*.48+.52);
       const shift=.088*ease((p-.16)/.42), r=.87-.62*ease(p/.64), alpha=1-ease((p-.59)/.22);
       if (gpu && gpu.gl.isContextLost()) fallback();
       c.clearRect(0,0,w,h);

@@ -8,9 +8,9 @@
 
   // 引线的标签端，单位是图幅百分比。原片端始终使用坐标投影；融创四幕在此展开。
   const labels = {
-    S01A: [12, 11, '融创'], S01B: [36, 9, '融创 · 续'], S04: [28, 37, '文旅城'],
-    S09: [47, 27, '红校服'], S08A: [10, 52, '虎溪'], S02: [68, 40, '大石坝'],
-    S07: [42, 62, '华轩路'], S03: [53, 82, '彩云湖'], S05: [82, 69, '时代天街']
+    S01A: [12, 11, '融创'], S01B: [32, 8, '融创 · 续'], S04: [28, 35, '文旅城'],
+    S09: [49, 28, '红校服'], S08A: [10, 52, '虎溪'], S02: [71, 37, '大石坝'],
+    S07: [36, 62, '华轩路'], S03: [53, 81, '彩云湖'], S05: [83, 68, '时代天街']
   };
   // 这四幕没有可靠定位，放在图外的星带，不补地理坐标。
   const loose = {
@@ -36,6 +36,13 @@
     .cq-map .cq-current{stroke:#dfcd9f;stroke-width:1;stroke-opacity:.56;stroke-dasharray:1 9 7 92 3 117;animation:cq-flow 24s linear infinite}
     @keyframes cq-flow{to{stroke-dashoffset:-229}}
     .cq-map .cq-rail{stroke:#c8aa73;stroke-width:.85;stroke-opacity:.42;stroke-dasharray:3 6}
+    .cq-map .cq-loop{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;fill:none;stroke-linecap:round;stroke-width:.8;stroke:#f2cb87;opacity:.9}
+    .cq-map .cq-loop path{stroke-opacity:.38}
+    .cq-map .cq-loop use{stroke-width:1.35;stroke-dasharray:var(--tail) calc(100 - var(--tail));stroke-dashoffset:var(--tail);animation:cq-run 17s linear infinite}
+    .cq-map .cq-star{position:absolute;left:0;top:0;width:4px;height:4px;border-radius:50%;pointer-events:none;background:#fffdf4;offset-anchor:center;offset-rotate:0deg;animation:cq-travel 17s linear infinite,cq-silver 8.5s ease-in-out infinite}
+    @keyframes cq-run{to{stroke-dashoffset:calc(var(--tail) - 100)}}
+    @keyframes cq-travel{to{offset-distance:100%}}
+    @keyframes cq-silver{0%,100%{box-shadow:0 0 4px 1px #ffdc94,0 0 13px 3px #ffb75b66}50%{box-shadow:0 0 4px 1px #eef6ff,0 0 13px 3px #c6dfff66}}
     .cq-map .cq-guide{stroke:#cdb17f;stroke-opacity:.57;stroke-width:.85}
     .cq-map .cq-guide.is-current{stroke:#ffe2ac;stroke-opacity:.94;stroke-width:1.25}
     .cq-map .cq-dot{position:absolute;border-radius:100%;width:4px;aspect-ratio:1;background:#dec18a;box-shadow:0 0 6px #fed2829c;transform:translate(-50%,-50%);pointer-events:none}
@@ -68,7 +75,8 @@
       .cq-map .cq-field{grid-area:1/1/4/2}.cq-map .cq-loose{display:grid;grid-template-columns:1fr 1fr;background:none;gap:0;padding:0}
       .cq-map .cq-detail{display:flex;flex-direction:column;align-items:start;gap:6px;min-height:0}.cq-map .cq-meta{display:contents}.cq-map .cq-detail p{font-size:13px;margin:0;flex:none}.cq-map .cq-go{order:2;margin:0}
     }
-    @media(prefers-reduced-motion:reduce){.cq-map .cq-pin i:after,.cq-map .cq-current{animation:none}}
+    @media(prefers-reduced-motion:reduce){.cq-map .cq-pin i:after,.cq-map .cq-current{animation:none}.cq-map .cq-star,.cq-map .cq-loop use{display:none}}
+    @supports not (offset-path:path('M0 0L1 1')){.cq-map .cq-star,.cq-map .cq-loop use{display:none}}
   `;
 
   // 城区局部等距圆柱投影，以重庆纬度校正经度，最后适配图幅。
@@ -83,11 +91,31 @@
   const rivers = 'M490 -20 C470 55 625 60 604 119 S500 151 518 223 C525 249 549 240 566 245 C608 253 594 303 674 310 S718 363 797 378 Q834 393 870 399 M609 750 C638 700 647 630 712 614 S803 577 764 530 C720 478 834 463 870 399 C901 344 978 364 1023 289';
   const rail = 'M-10 238 Q73 254 120 251 L226 217 Q295 196 335 223 L485 345 Q510 361 529 351 L590 330 Q618 322 632 354 L671 482 Q681 513 648 527 L534 575';
 
+  // 八个端点只取原片投影。曲线控制点按图幅百分比排，绕开地名；最后从华轩路折返融创。
+  const bends = {
+    P008: [25.1,24.7,25.7,24.3], P013: [25.3,24,25.1,24.1],
+    P050: [20,25,9,29], P069: [19,49,42,57], P117: [59,58,49,75],
+    P138: [67,79,71,73], P144: [66,65,63,69], P006: [53,49,27,15]
+  };
+  function drawLoop(w,h) {
+    // 同一路径以屏幕像素交给银线和星点，横竖屏都按实际弧长匀速走。
+    const stops = [...ctx.data.mapNodes].sort((a,b)=>a.date.localeCompare(b.date));
+    const xy = p => { const [x,y]=project(p); return `${x*w/1000} ${y*h/720}`; };
+    let d=`M${xy(stops[0])}`;
+    for (const p of [...stops.slice(1),stops[0]]) {
+      const [a,b,c,e]=bends[p.id];
+      d+=`C${a*w/100} ${b*h/100} ${c*w/100} ${e*h/100} ${xy(p)}`;
+    }
+    field.querySelector('#cq-orbit').setAttribute('d',d+'Z');
+    field.querySelector('.cq-star').style.offsetPath=`path("${d}Z")`;
+  }
+
   // 等高线仅作地形意象。多条不等宽的山脊被河谷切开；只在打开和改尺寸时绘制。
   function drawPaper() {
     if (!opened) return;
     const w = field.clientWidth, h = field.clientHeight;
     if (!w || !h) return;
+    drawLoop(w,h);
     const dpr = Math.min(devicePixelRatio || 1, 2);
     paper.width = Math.round(w * dpr);
     paper.height = Math.round(h * dpr);
@@ -139,6 +167,12 @@
             <path class="cq-river" d="${rivers}"/><path class="cq-water" d="${rivers}"/>
             <path class="cq-current" d="${rivers}"/><path class="cq-rail" d="${rail}"/>
           </svg>
+          <svg class="cq-loop" aria-hidden="true">
+            <path id="cq-orbit" pathLength="100"/>
+            <use href="#cq-orbit" style="--tail:6;opacity:.45"/>
+            <use href="#cq-orbit" style="--tail:2.4;stroke:#f7f5eb"/>
+          </svg>
+          <i class="cq-star" aria-hidden="true"></i>
           <span class="cq-river-name cq-jl">嘉陵江</span><span class="cq-river-name cq-cj">长江</span>
           <svg class="cq-north" viewBox="0 0 28 52" aria-hidden="true"><text x="14" y="10" text-anchor="middle" fill="currentColor" font-size="10">北</text><path d="M14 14L18 30 14 45 10 30Z M1 30H27" stroke="currentColor" stroke-width=".7" fill="none"/><path d="M14 14L18 30H14Z" fill="currentColor"/></svg>
         </div>

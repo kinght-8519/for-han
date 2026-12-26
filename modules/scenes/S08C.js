@@ -58,6 +58,21 @@
   const lanterns = [[.185,.018,46],[.095,.055,17],[.168,.093,27],[.324,.073,58],[.43,.101,21],
     [.503,.02,26],[.61,.046,19],[.704,.044,18],[.797,.012,28],
     [.385,.211,36],[.55,.195,31],[.71,.176,27],[.831,.163,22],[.916,.153,18],[.974,.145,15]];
+  // 对岸坡道、江心和近处栏杆分别成像。离焦光斑的亮边柔化，边角略收成猫眼形。
+  const bank=Array.from({length:38},(_,i)=>{
+    const z=seed(i+41), x=seed(i+8);
+    const y=.137-.106*x*x+.034*seed(i+92)+.009*Math.sin(7*x);
+    return {x,y,z,phase:seed(i+78)*6.28,r:3.6+15*z*z};
+  });
+  function aperture(near) {
+    const plate=document.createElement('canvas'); plate.width=plate.height=80;
+    const ctx=plate.getContext('2d'), g=ctx.createRadialGradient(40,40,0,40,40,40);
+    g.addColorStop(0,near?'#fff5d4':'#ffe4b3c2');
+    g.addColorStop(.43,near?'#ffcd7ba8':'#ffc26988');
+    g.addColorStop(.63,near?'#ffad544d':'#ffe2a3ae');
+    g.addColorStop(.78,'#ffac483d'); g.addColorStop(1,'#ff943700');
+    ctx.fillStyle=g; ctx.fillRect(0,0,80,80); return plate;
+  }
   function mount(container, ctx) {
     const { shaders: S, media, ui } = ctx;
     const raw = frame(media.rawOk === false ? null : media.rawImg);
@@ -78,6 +93,8 @@
     }
     const { glCanvas, fxCanvas, glowCanvas } = stage;
     const base = gpu ? null : glCanvas.getContext('2d'), fx = fxCanvas.getContext('2d');
+    const distant=aperture(false), close=aperture(true);
+    fxCanvas.style.mixBlendMode='screen';
     const mask = document.createElement('canvas'); mask.width = 208; mask.height = 312;
     const mg=gpu?null:mask.getContext('2d'), pixels=mg?.createImageData(mask.width,mask.height);
     const safety=gpu?null:new Float32Array(mask.width*mask.height), levels=[];
@@ -189,38 +206,52 @@
       base.globalCompositeOperation = 'source-over';
     }
     const lit = (x, y) => smooth(-.04, .095, y + 1.34 * p - 1.17 - water(x));
-    function glow(x, y, radius, opacity, disc, stretch = 1) {
+    function glow(x, y, radius, opacity, stretch = 1) {
       opacity*=safe(x,y,radius*Math.max(1,stretch));
       if (opacity < .002) return;
       fx.save(); fx.translate(x * 1024, y * 1536); fx.scale(1, stretch);
       fx.globalAlpha = opacity;
       const g = fx.createRadialGradient(0, 0, 0, 0, 0, radius);
-      if (disc) {
-        g.addColorStop(0,'#ffca78b0'); g.addColorStop(.62,'#ffc4708c');
-        g.addColorStop(.79,'#ffe4a7bd'); g.addColorStop(.9,'#ffb45455');
-      } else { g.addColorStop(0,'#fff2c7'); g.addColorStop(.42,'#ffb3546b'); }
+      g.addColorStop(0,'#fff2c7'); g.addColorStop(.42,'#ffb3546b');
       g.addColorStop(1, '#ff9b3b00'); fx.fillStyle = g;
       fx.fillRect(-radius, -radius, radius * 2, radius * 2); fx.restore();
     }
+    function disc(sprite,x,y,r,a) {
+      if (a<.002) return;
+      const k=1-.25*(2*x-1)**2;
+      fx.globalAlpha=a*safe(x,y,r);
+      fx.drawImage(sprite,1024*x-k*r,1536*y-r,2*k*r,2*r);
+    }
     function river() {
-      for (let i = 0; i < lanterns.length; i++) {
-        const [x, y, radius] = lanterns[i], b = Math.sin(t * 1.13 + i * 1.19);
-        glow(x, y, radius * (1.58 + .11 * b), lit(x, y) * (.114 + b * .036 + .04 * pulse), false);
+      // 暖空气让相邻灯芯同向微颤；栏杆和灯罩都留在成图的锚点上。
+      const air=x=>Math.sin(8.4*x-t*1.38)+.34*Math.sin(22*x-t*3.27);
+      for (const light of bank) {
+        const {x,y,z,r,phase}=light, wave=air(x), b=Math.sin(t*(.61+.31*z)+phase);
+        const dx=.009*z*(flow-.5)+.0012*wave, dy=.0008*b+.00056*wave;
+        disc(distant,x+dx,y+dy,r*(1+.055*b),lit(x,y)*(.134+.054*b+.023*wave+.032*speed));
       }
-      // 远岸沿斜坡起伏；小光斑聚在灯河附近，近处保留手和虾的细节。
-      for (let i = 0; i < 24; i++) {
-        const z = seed(i + 41), b = Math.sin(t * (.72 + .38 * z) + i * 2.58);
-        const x = seed(i) + .008 * z * (flow - .5), y = .143 - .075 * x + .041 * seed(i + 92) + .018 * Math.sin(4 * x);
-        const radius=(3.4+z*z*19)*(1+.075*b);
-        glow(x,y,radius,lit(x,y)*(.143+.061*b+.046*speed),true,.94);
+      for (let i=0;i<lanterns.length;i++) {
+        const [x,y,radius]=lanterns[i], wave=air(x);
+        const b=.71*Math.sin(t*1.13+i*1.19)+.29*wave, light=lit(x,y);
+        glow(x,y,radius*(1.69+.14*b),light*(.135+.046*b+.03*pulse));
+        if (i<9) continue;
+        disc(close,x+.0011*wave,y-.001*b,radius*.65,light*(.19+.062*b));
+        // 电线下垂处的两三颗小灯，与灯笼的暖晕错开焦面。
+        if (i===lanterns.length-1) continue;
+        const [endX,endY]=lanterns[i+1];
+        for (let j=1;j<=3;j++) {
+          const u=j/4, sx=x+(endX-x)*u, sy=y+(endY-y)*u-.019+.016*4*u*(1-u);
+          const f=Math.sin(t*1.57-11*sx+seed(i*3+j));
+          disc(close,sx+.00075*wave,sy+.0007*f,(3.4+radius*.21)*(1+.11*f),lit(sx,sy)*(.37+.099*f));
+        }
       }
       // 远灯在栏杆背后碎成窄水纹；避开斜穿的铜扶手和前景灯串。
       fx.save(); fx.lineCap='round'; fx.strokeStyle='#ffd186';
       for (let j=0;j<23;j++) {
         const x=304+seed(j+12)*308, y=204-25*(x-304)/308+seed(j+3)*34;
-        const a=.5+.5*Math.sin(j*3.7+t*(1.05+.27*seed(j)));
-        fx.globalAlpha=lit(x/1024,y/1536)*a*.38; fx.lineWidth=1+1.2*a;
-        fx.beginPath(); fx.moveTo(x-6*a,y); fx.lineTo(x+8*a,y-1.1); fx.stroke();
+        const a=.5+.5*Math.sin(j*3.7+t*(1.05+.27*seed(j))), drift=air(x/1024)*2.4;
+        fx.globalAlpha=lit(x/1024,y/1536)*a*.34; fx.lineWidth=1+1.2*a;
+        fx.beginPath(); fx.moveTo(x-6*a+drift,y); fx.lineTo(x+8*a+drift,y-1.1); fx.stroke();
       }
       fx.restore();
       // 茶盏釉边的反光跟随桌灯，不增加虚构光源。
@@ -229,7 +260,7 @@
         fx.strokeStyle='#ffe3ad'; fx.beginPath(); fx.ellipse(533,735,37,17,0,.34,1.92); fx.stroke();
       }
       const lamp = lit(.634, .437);
-      glow(.634, .437, 106, lamp * (.081 + .016 * Math.sin(t * 2.3)), false);
+      glow(.634, .437, 106, lamp * (.081 + .016 * Math.sin(t * 2.3)));
     }
     function steam() {
       for (let i = 0; i < 9; i++) {
@@ -237,7 +268,7 @@
         const y = .56 - q * (.25 + .12 * z);
         const x = .686 + seed(i + 37) * .183 + .065 * q + .028 * Math.sin(q * 9 + i + t * .35) + .018 * (flow - .5);
         const a = Math.sin(q * Math.PI) * lit(x, y) * (.13 + .09 * z + .044 * pulse);
-        glow(x, y, 1.8 + z * z * 4.9, a, false, 1.4);
+        glow(x, y, 1.8 + z * z * 4.9, a, 1.4);
       }
       // 沿桌上实有的两缕白汽上溯；弧线分层展宽，延迟的热浪只在尾梢散开。
       for (let i=0;i<2;i++) {
@@ -273,7 +304,7 @@
       dead = true; tween = null;
       events.forEach(k => fxCanvas.removeEventListener(k, input));
       if (drag && fxCanvas.hasPointerCapture(drag.id)) fxCanvas.releasePointerCapture(drag.id);
-      drag = null; gpu?.destroy(); stage.destroy(); raw.width = mask.width = 0;
+      drag = null; gpu?.destroy(); stage.destroy(); raw.width = mask.width = distant.width = close.width = 0;
     }
     resize(container.clientWidth || 512, container.clientHeight || 768, Math.min(2, devicePixelRatio || 1));
     render(); report(true);

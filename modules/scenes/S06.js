@@ -57,11 +57,13 @@
   function ink(g, x, y, u, v, width) {
     // G 笔起笔蓄墨，收锋落在折痕的尖端。
     g.fillStyle = '#634837'; g.beginPath(); g.moveTo(x, y);
-    g.quadraticCurveTo(mix(x, u, .3) + width, mix(y, v, .3) - width, u, v);
-    g.quadraticCurveTo(mix(x, u, .3) - width, mix(y, v, .3) + width, x, y); g.fill();
+    const pressure = width / Math.max(.01, Math.hypot(u-x,v-y));
+    const dx=(v-y)*pressure, dy=(x-u)*pressure;
+    g.quadraticCurveTo(mix(x,u,.29)+dx, mix(y,v,.29)+dy, u,v);
+    g.quadraticCurveTo(mix(x,u,.34)-dx, mix(y,v,.34)-dy, x,y); g.fill();
   }
   // 先沿两条对角线压成菱形底，再挑颈、展翅；折痕在展翅前始终留在纸面。
-  function fold(g, progress, beat) {
+  function fold(g, progress, beat, tip) {
     const crease=smooth(0,.46,progress), f=smooth(.35,1,progress);
     const page=1-smooth(.26,.55,progress);
     if (page > 0) {
@@ -90,18 +92,24 @@
     }
     if (f <= 0) return;
     g.save(); g.globalAlpha *= smooth(0,.46,f); g.scale(.42+.58*f,.52+.48*f);
-    const up=(-15-17*beat)*f, far=(-17+11*beat)*f;
-    polygon(g, [-8,1, 6,-5, 12 + 10 * f,far, 5,6], '#ded0bf');
-    polygon(g, [-3,2, 19,far + 3, 6,5], '#c8ac94', .48);
+    // 肩折先动，翼尖沿弧线稍后跟上；背光远翼在纸脊后收短。
+    const angle=.56+.51*tip, farAngle=.73+.43*beat;
+    const wx=-5-26*f*Math.cos(angle), up=(-4-30*Math.sin(angle))*f;
+    const ax=4+22*f*Math.cos(farAngle), far=(-4-23*Math.sin(farAngle))*f;
+    polygon(g, [-8,1, 6,-5, ax,far, 5,6], '#ded0bf');
+    polygon(g, [-3,2, ax-2,far+3, 6,5], '#c8ac94', .48);
     polygon(g, [-11,4, -32 * f,-9 * f, -2,1, 3,8], '#fff4de');
     polygon(g, [3,4, 19,-13 * f, 23,-12 * f, 13,4, 5,8], '#fff8e7');
     polygon(g, [19,-13 * f, 23,-12 * f, 29,-6 * f, 21,-9 * f], '#d6baa0');
     polygon(g, [-14,0, 3,-5, 14,3, 2,11, -8,8], '#f4e4cf', .95);
-    const wing=g.createLinearGradient(-20,up,0,9);
-    wing.addColorStop(0,'#fffdf3'); wing.addColorStop(.69,'#ffefda'); wing.addColorStop(1,'#cca481');
-    polygon(g, [-12,1, -23 * f,up, -2,-8, 4,4, 2,10], wing, .88);
-    polygon(g, [-23 * f,up, -2,-8, 4,4], '#eddbc2', .45);
-    ink(g, 2,10, -23 * f,up,1); ink(g, -8,8, -14,0,.8); ink(g, 3,7, 19,-13 * f,.64);
+    const wing=g.createLinearGradient(wx,up,0,9), ridge=-6-3*beat;
+    wing.addColorStop(0,'#fffdf3'); wing.addColorStop(.6+.1*beat,'#ffefda'); wing.addColorStop(1,'#cca481');
+    polygon(g, [-12,1, wx,up, -2,ridge, 4,4, 2,10], wing, .88);
+    polygon(g, [wx,up, -2,ridge, 4,4], '#eddbc2', .45);
+    g.save(); g.globalAlpha*=.45+.24*tip;
+    g.beginPath(); g.moveTo(wx,up); g.lineTo(-2,ridge); g.lineTo(2,3); g.closePath();
+    g.fillStyle='#fffbe3'; g.fill(); g.restore();
+    ink(g, 2,10, wx,up,1); ink(g, -8,8, -14,0,.8); ink(g, 3,7, 19,-13 * f,.64);
     for (let j = 0; j < 5; j++) ink(g, -9 + j,1 + j, -5 + j, -3 + j,.42);
     g.restore();
   }
@@ -112,6 +120,9 @@
     const alt = media.rawAltOk === false ? null : media.rawAltImg;
     const art = media.artOk === false ? null : media.artImg;
     const a = print(primary || alt), b = alt && primary ? print(alt) : a;
+    // 远处小鹤在独立低分辨率焦平面绘制，前景保留笔锋。
+    const farPaper=document.createElement('canvas'); farPaper.width=farPaper.height=42;
+    const farInk=farPaper.getContext('2d');
     let stage = S.createStagePair(container), gpu = null;
     if (location.protocol !== 'file:' && media.canUseWebGLTextures && art && primary) {
       try {
@@ -218,8 +229,9 @@
       }
       wind = clamp(wind) * Math.exp(-dt * 3.5);
       if (dissolve) {
-        const u = clamp((dissolve.age += dt) / .53);
-        blend = mix(dissolve.from, side, ease(u)); dirty = true;
+        const u = reduce.matches ? 1 : clamp((dissolve.age += dt) / .62);
+        // 两端缓入缓出，中段略快，缩短两张脸重叠的时间。
+        blend = mix(dissolve.from, side, ease(u)+.58*(ease(ease(u))-ease(u))); dirty = true;
         if (u === 1) dissolve = null;
       }
       if (slide) {
@@ -263,6 +275,16 @@
       if (blend > 0) draw(b, opacity * blend);
       base.restore();
     }
+    function gateLight() {
+      // 换帧时只让相纸两侧透一点暖光，中间两张竖照保持干净。
+      const light=4*blend*(1-blend)*(1-smooth(0,.15,p));
+      if (!light) return;
+      fx.save(); fx.globalAlpha=.095*light;
+      const rim=fx.createLinearGradient(0,0,w,0);
+      rim.addColorStop(0,'#ef9b50'); rim.addColorStop(.214,'#ffe5b300');
+      rim.addColorStop(.786,'#ffe5b300'); rim.addColorStop(1,'#ffcf88');
+      fx.fillStyle=rim; fx.fillRect(0,0,w,h); fx.restore();
+    }
     function cranes() {
       // 主鹤从柜门的试卷处抬头，沿书脊绕一个浅弧，跟随的纸鹤错开起飞和扇翅。
       const strength=smooth(.035,.2,p)*(1-.36*smooth(.81,1,p));
@@ -275,20 +297,30 @@
         const y=mix(i?204+50*seed(i+3):201,135,q)-lift*(i?63+48*seed(i+4):59)+16*Math.sin(q*10+i);
         const alpha=strength*smooth(0,.08,q)*(1-smooth(.77,1,q))*safe(x,y,43*z+22);
         if (alpha<.005) continue;
-        const beat=Math.sin(t*(3.4+z)+i*3+q*3);
+        const phase=t*(3.35+.59*z)+i*3+q*3;
+        const beat=Math.sin(phase+.16*Math.cos(phase)), tip=Math.sin(phase-.38+.13*Math.cos(phase));
         fx.save(); fx.translate(x,y);
         const shade=fx.createRadialGradient(0,0,0,0,0,34*z);
         shade.addColorStop(0,'#542806'); shade.addColorStop(1,'#54280600');
         fx.save(); fx.translate(6,9+lift*16); fx.scale(1,.46); fx.fillStyle=shade;
         fx.globalAlpha=alpha*(.43-.25*lift); fx.fillRect(-35*z,-35*z,70*z,70*z); fx.restore();
-        fx.scale(dir*z,z); fx.rotate(-.4+q*.55+.08*beat);
-        fx.globalAlpha=alpha; fold(fx,f,beat); fx.restore();
+        fx.scale(dir*z,z); fx.rotate(-.4+q*.55+.056*beat);
+        const warm=fx.createRadialGradient(-6,-7,3,-6,-7,36);
+        warm.addColorStop(0,'#fff9d5'); warm.addColorStop(.52,'#ffd5949c'); warm.addColorStop(1,'#ffc27900');
+        fx.globalAlpha=alpha*(.22+.075*tip); fx.fillStyle=warm; fx.fillRect(-42,-43,72,72);
+        if (i>=3) {
+          farInk.clearRect(0,0,42,42); farInk.save(); farInk.translate(21,21); farInk.scale(.52,.52);
+          fold(farInk,f,beat,tip); farInk.restore();
+          fx.globalAlpha=.65*alpha; fx.drawImage(farPaper,-40,-40,80,80);
+        } else { fx.globalAlpha=alpha; fold(fx,f,beat,tip); }
+        fx.restore();
       }
     }
     function render() {
       if (dead) return;
       if (dirty) { drawBase(); dirty = false; }
       fx.clearRect(0, 0, w, h);
+      if (dissolve && !reduce.matches) gateLight();
       const show = p && art && !reduce.matches;
       if (!gpu) glowCanvas.style.opacity = show ? '1' : '0';
       if (!show) return;
@@ -301,7 +333,7 @@
       dead = true; slide = dissolve = null;
       events.forEach(k => fxCanvas.removeEventListener(k, input));
       if (drag && fxCanvas.hasPointerCapture(drag.id)) fxCanvas.releasePointerCapture(drag.id);
-      drag = null; gpu?.destroy(); stage.destroy(); a.width = b.width = 0;
+      drag = null; gpu?.destroy(); stage.destroy(); a.width = b.width = farPaper.width = 0;
     }
     resize(container.clientWidth || 768, container.clientHeight || 512, Math.min(2, devicePixelRatio || 1));
     render(); report(true);

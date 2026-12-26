@@ -26,6 +26,19 @@
     [.87,0, 716,215, 730,219, 731,277, 716,273],
     [.42,1, 1494,564, 1507,560, 1510,590, 1498,595]
   ];
+  // 同房间共用底光，每扇玻璃的帘影、透光偏色和滞后分别取样；左上远窗单独一户。
+  const lights=panes.map((pane,i)=>{
+    const room=i<5?0:i<7?1:i===7?2:i<14?3:i<16?4:i<18?5:6;
+    return {room,lag:rand(i+18)*.68,phase:rand(i+54)*Math.PI*2,
+      speed:.54+.32*rand(i+91),warm:rand(i+79)>.44};
+  });
+  // 飘尘只放在底层外墙、两窗之间的暗墙和楼顶夜空里，避开三组人像。
+  const dust=Array.from({length:96},(_,i)=>{
+    const a=rand(i+44), b=rand(i+163), z=rand(i+351);
+    const [left,bottom,width,height]=i<60?[43,871,494,202]:i<82?[626,319,118,253]:[1048,165,340,165];
+    return {a,z,x:left+b*width,bottom,height,speed:(.012+.023*z)*(i<60?1:1.3),
+      warmth:i<60?.27+.34*b:i<82?.32:.17};
+  });
   // 沿原画那条金色灯丝，从窗台走到两人外套边缘。
   const trail=[[703,321],[688,343],[649,365],[643,381],[660,411],[662,439],[650,459],[623,478],[548,512],[537,531],[576,573],[631,589],[651,609],[654,628],[640,657],[616,672],[572,690],[466,719],[424,736],[404,756],[401,778],[410,795],[438,812],[487,824],[555,827],[605,834],[645,848],[685,873],[713,903]];
   const fragment = noise => `#version 300 es
@@ -104,13 +117,14 @@
     }
     function windows(t) {
       c.save(); c.scale(w/1536,h/1024);
-      const visible=ease(p/.21), breath=.5-.5*Math.cos(t*1.048);
+      const visible=ease(p/.21);
       for (let i=0;i<panes.length;i++) {
         const [delay,lit,x1,y1,x2,y2,x3,y3,x4,y4]=panes[i];
         const x=(x1+x3)*.5, y=(y1+y3)*.5;
-        // 同一房间各扇共享亮度周期，窗帘各有一丝透光差别。
-        const room=i<5?0:i<8?1:i<14?2:i<16?3:i<18?4:5;
-        const pulse=.76+.17*Math.sin(t*(.71+.11*rand(room))+room*2.41)+.05*Math.sin(t*.31+i);
+        const {room,lag,phase,speed,warm}=lights[i], local=t-lag;
+        const house=local*(.5+.3*rand(room+72))+room*2.41;
+        const curtainPhase=local*speed+phase+.38*Math.sin(.33*local+room);
+        const pulse=.793+.114*Math.sin(house)+.064*Math.cos(curtainPhase)+.028*Math.sin(phase+local*.23);
         const light=ease((p-delay)/.13)*pulse;
         const show=visible*(x>490 && x<1030 ? ease((p-.32)/.25) : 1);
         if (!show) continue;
@@ -121,9 +135,17 @@
         if (light<=0) continue;
         c.globalCompositeOperation='screen'; c.globalAlpha=show*light*(lit ? .38 : .67);
         const curtain=c.createLinearGradient(x1,y1,x4,y4);
-        curtain.addColorStop(0,'#b55c1b'); curtain.addColorStop(.66,lit ? '#ffcc70' : '#ffb653'); curtain.addColorStop(1,'#764126');
-        c.fillStyle=curtain; c.fill();
-        const size=Math.min(62,(x2-x1)*2.4);
+        curtain.addColorStop(0,warm?'#ae5117':'#b46e36');
+        curtain.addColorStop(.63+.095*Math.cos(curtainPhase),lit ? (warm?'#ffc061':'#ffda95') : '#ffb653');
+        curtain.addColorStop(1,'#764126'); c.fillStyle=curtain; c.fill();
+        // 帘褶掠过下窗台，暗纹和细亮边均裁在原窗框内。
+        const fold=.5+.24*Math.sin(curtainPhase*.72);
+        const shade=c.createLinearGradient(x1,y1,x2,y2);
+        shade.addColorStop(fold-.22,'#4c251000'); shade.addColorStop(fold,'#4c2510'); shade.addColorStop(fold+.16,'#4c251000');
+        c.globalCompositeOperation='source-over'; c.fillStyle=shade; c.globalAlpha=show*light*.15; c.fill();
+        c.globalCompositeOperation='screen'; c.strokeStyle='#ffe5a0'; c.lineWidth=1.25; c.globalAlpha=show*light*.29;
+        c.beginPath(); c.moveTo(x4,y4-1); c.lineTo(x3,y3-1); c.stroke();
+        const size=Math.min(62,(x2-x1)*(2.17+.32*pulse));
         const halo=c.createRadialGradient(x,y,0,x,y,size);
         halo.addColorStop(0,'#ffb74d'); halo.addColorStop(1,'rgba(247,119,21,0)');
         c.globalAlpha=show*light*.26; c.fillStyle=halo; c.fillRect(x-size,y-size,2*size,2*size);
@@ -134,7 +156,8 @@
         c.save(); c.translate(x,y); c.scale(rx,ry);
         const lamp=c.createRadialGradient(0,0,0,0,0,1);
         lamp.addColorStop(0,'#ffd998'); lamp.addColorStop(.46,'#ff962f90'); lamp.addColorStop(1,'#f8911700');
-        c.globalAlpha=ease((p-start)/.32)*(.085+.22*breath); c.fillStyle=lamp; c.fillRect(-1,-1,2,2); c.restore();
+        const breath=.5-.5*Math.cos(t*(y<200?.68:.81)+.004*x+.26*Math.sin(.37*t+y));
+        c.globalAlpha=ease((p-start)/.32)*(.096+.18*breath); c.fillStyle=lamp; c.fillRect(-1,-1,2,2); c.restore();
       }
       const head=(t*.097+ease(p)*.82)%1;
       for (let j=0;j<9;j++) {
@@ -147,15 +170,20 @@
         c.globalAlpha=ease((p-.62)/.34)*Math.sin(Math.PI*u)*(1-j/9)*.8;
         c.fillStyle=flare; c.fillRect(a-r,b-r,2*r,2*r);
       }
-      c.fillStyle='#ffdc98';
-      for (let i=0;i<68;i++) {
-        const a=rand(i+44), b=rand(i+163), z=rand(i+351);
-        const age=(a+t*(.014+.012*z))%1;
-        const x=45+b*508+Math.sin(i+t*.31)*12+age*11;
-        const y=865-age*211+14*Math.sin(t*.17+i);
-        const warm=1-Math.min(1,Math.abs(x-390)/470);
-        c.globalAlpha=ease((p-.25)/.49)*Math.sin(age*Math.PI)*(.16+.48*z)*warm*(1+.18*energy);
-        c.beginPath(); c.arc(x,y,.55+1.18*z,0,2*Math.PI); c.fill();
+      const air=ease((p-.32)/.49)*(1+.16*energy);
+      c.fillStyle='#ffdb99';
+      for (const mote of dust) {
+        const {a,z,bottom,height,speed,warmth}=mote, age=(a+t*speed)%1;
+        const wind=Math.sin(a*32+t*.29)+.42*Math.sin(z*7+t*.61);
+        const x=mote.x+wind*(6+7*z)+age*8;
+        const y=bottom-age*height+8*Math.cos(t*.22+a*67);
+        const alpha=air*warmth*Math.sin(age*Math.PI)**2*(.48+.31*z+.21*Math.cos(wind*3));
+        if (alpha<.012) continue;
+        const radius=.73+1.27*z;
+        if (z>.76) {
+          c.globalAlpha=alpha*.13; c.beginPath(); c.arc(x,y,radius*2.45,0,2*Math.PI); c.fill();
+        }
+        c.globalAlpha=alpha; c.beginPath(); c.arc(x,y,radius,0,2*Math.PI); c.fill();
       }
       c.restore();
     }

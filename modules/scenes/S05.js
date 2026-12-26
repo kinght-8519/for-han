@@ -132,8 +132,10 @@
       c.save(); c.globalCompositeOperation='screen';
       // 银盐细点只在倒影内发亮；人像与卫衣的印字不叠任何粒子。
       // 原片胸字与斜轴下沿靠得很近，整区切换完成后才允许光线经过。
-      if (aperture<.241) {
-        c.beginPath(); c.rect(0,0,w,h); c.ellipse(.542*w,.439*h,.10*w,.055*h,0,0,2*Math.PI); c.clip('evenodd');
+      for (const [x,y,rx,ry,at] of protectedAreas) {
+        if (y===.439 && aperture>=at+.015) continue;
+        c.beginPath(); c.rect(0,0,w,h);
+        c.ellipse(x*w,y*h,rx*w*1.09,ry*h*1.09,0,0,2*Math.PI); c.clip('evenodd');
       }
       c.fillStyle='#d4e6ff';
       for (let i=0;i<62;i++) {
@@ -142,18 +144,34 @@
         c.globalAlpha=fade*(.16+.35*Math.pow(.5+.5*Math.sin(t*.73+13*i),3));
         c.beginPath(); c.arc(x*w,y*h,Math.max(.42,(.00046+.00083*random(i+68))*w),0,2*Math.PI); c.fill();
       }
+      // 局部横轴是斜缝法线，纵轴从 A 走到 B。两面反光始终等宽，正中线不随手指偏移。
       const len=Math.hypot((B-A)*w,h), nx=h/len, ny=-(B-A)*w/len;
-      const spread=Math.max(4,w*(.017+.01*strength));
-      const halo=c.createLinearGradient(A*w-nx*spread,-ny*spread,A*w+nx*spread,ny*spread);
-      halo.addColorStop(0,'rgba(251,173,77,0)'); halo.addColorStop(.43,'#f4b865');
-      halo.addColorStop(.5,'#fff1cf'); halo.addColorStop(.57,'#c7d9f8'); halo.addColorStop(1,'rgba(167,194,255,0)');
-      c.beginPath(); c.moveTo(A*w,0); c.lineTo(B*w,h);
-      c.globalAlpha=fade*(.12+.16*strength); c.lineWidth=spread*2; c.strokeStyle=halo; c.stroke();
-      const shine=c.createLinearGradient(w*A,0,w*B,h);
-      const hot=clamp(drag ? focus : .5-.45*Math.cos(p*Math.PI+t*.49));
-      shine.addColorStop(0,'#e3e9ff'); shine.addColorStop(clamp(hot-.13),'#b8ccea');
-      shine.addColorStop(hot,'#ffffff'); shine.addColorStop(clamp(hot+.13),'#ffe7ad'); shine.addColorStop(1,'#f9d295');
-      c.globalAlpha=fade*(.6+.32*strength); c.lineWidth=Math.max(.84,w*.0017); c.strokeStyle=shine; c.stroke();
+      c.transform(nx,ny,-ny,nx,A*w,0);
+      const spread=Math.max(5,w*(.022+.009*strength));
+      const halo=c.createLinearGradient(-spread,0,spread,0);
+      halo.addColorStop(0,'#f8aa4700'); halo.addColorStop(.36,'#ffb95375');
+      halo.addColorStop(.45,'#ffc46b'); halo.addColorStop(.5,'#fff5d7');
+      halo.addColorStop(.55,'#c4dcff'); halo.addColorStop(.64,'#82affb85'); halo.addColorStop(1,'#8bb5ff00');
+      c.globalAlpha=fade*(.19+.13*strength); c.fillStyle=halo;
+      c.fillRect(-spread,-spread,spread*2,len+spread*2);
+      // 相差八十一秒；把那段时间缩到十分之一，两束光反向掠过，在交点合白。
+      const hot=drag ? focus : .5-.46*Math.cos(p*Math.PI+t*2*Math.PI/8.1);
+      const join=1-ease(Math.abs(2*hot-1)/.24);
+      for (const side of [-1,1]) {
+        const y=len*(side<0 ? hot : 1-hot), r=len*(.162+.047*strength);
+        const glint=c.createLinearGradient(0,y-r,0,y+r);
+        glint.addColorStop(0,'#ffffff00'); glint.addColorStop(.42,side<0?'#ffbb52':'#aaccff');
+        glint.addColorStop(.5,side<0?'#fff3c7':'#f0fbff'); glint.addColorStop(.58,side<0?'#ffbb52':'#aaccff');
+        glint.addColorStop(1,'#ffffff00');
+        c.fillStyle=glint; c.globalAlpha=fade*(.27+.13*strength);
+        c.fillRect(0,y-r,side*spread*.135,2*r);
+        c.globalAlpha=fade*(.095+.08*join);
+        c.beginPath(); c.ellipse(0,y,spread*(.46+.29*join),r,0,0,Math.PI*2); c.fill();
+      }
+      const shine=c.createLinearGradient(0,0,0,len);
+      shine.addColorStop(0,'#d4e6ff'); shine.addColorStop(.5,'#fffceb'); shine.addColorStop(1,'#ffda99');
+      c.globalAlpha=fade*(.59+.26*strength+.1*join); c.lineWidth=Math.max(.84,w*.0017); c.strokeStyle=shine;
+      c.beginPath(); c.moveTo(0,0); c.lineTo(0,len); c.stroke();
       c.restore();
     }
     function render() {
