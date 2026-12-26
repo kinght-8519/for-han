@@ -33,7 +33,9 @@
     .cv-book .cv-fold[aria-expanded=true] svg{fill:#dfc08d33}
     .cv-book .cv-content{padding:0 4px 22px 27px;animation:cv-read .4s ease-out}
     .cv-book .cv-content p{font-size:15px;line-height:2.05;letter-spacing:.05em;white-space:pre-line;margin:0;color:#e4dccf;user-select:text}
-    .cv-book .cv-audio{height:44px;gap:12px;color:#dfc08d;font-size:13px;letter-spacing:.1em;margin-top:10px;text-align:left}
+    .cv-book .cv-audio{height:44px;padding:0 16px 0 8px;gap:10px;color:#f6e2bc;font-size:13px;letter-spacing:.1em;margin-top:12px;text-align:left;border:1px solid #dfc08d7d;border-radius:99px;background:linear-gradient(115deg,#dfb77126,#b88c4614);transition:border-color .25s,background .25s}
+    .cv-book .cv-audio[aria-pressed=true]{border-color:#e8cb99;background:linear-gradient(115deg,#e4be7842,#b88c4624)}
+    .cv-book .cv-here{margin-left:8px;padding:2px 8px;border:1px solid #dfc08d85;border-radius:99px;font-style:normal;font-size:11px;letter-spacing:.08em;color:#f4d9a6;background:#dfc08d1f;vertical-align:1px}
     .cv-book .cv-audio svg{width:30px;height:30px;fill:none;stroke:currentColor;stroke-width:1;stroke-linejoin:round}
     .cv-book .cv-audio[aria-pressed=false] .cv-pause,.cv-book .cv-audio[aria-pressed=true] .cv-play{display:none}
     .cv-book .cv-films{display:grid;grid-template-columns:1fr auto;align-items:center;gap:clamp(8px,2.5vw,14px);margin-top:auto;margin-bottom:18px;animation:cv-read .42s .1s backwards}
@@ -191,6 +193,14 @@
         </button>
       </div>`;
     const track = { fold: el.querySelector('.cv-fold'), content: el.querySelector('.cv-content'), button: el.querySelector('.cv-audio'), audio: null };
+    const idx = ctx.state?.activeIndex ?? 0;
+    const activeReel = idx < 2 ? 0 : idx < 4 ? 1 : idx < 8 ? 2 : 3;
+    if (i === activeReel) {
+      const badge = document.createElement('em');
+      badge.className = 'cv-here';
+      badge.textContent = '当前这一幕';
+      track.fold.querySelector('span').append(badge);
+    }
     track.fold.querySelector('small').textContent = card.pageHint || '';
     track.content.querySelector('p').textContent = card.note;
     track.fold.onclick = () => {
@@ -211,6 +221,7 @@
   function open() {
     if (opened) return;
     opened = true;
+    document.getElementById('companionOpenBtn')?.classList.remove('unread');
     previousFocus = document.activeElement;
     const data = ctx.data || window.__CINEMA_DATA__;
     tracks = data.companionReels.flatMap(reel => reel.cards || [reel]).slice(0, 4).map(bookmark);

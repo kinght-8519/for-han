@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  const CACHE_NAME = 'for-han-v3-mobius-3';
+  const CACHE_NAME = 'for-han-v3-mobius-4';
   const scope=self.registration.scope;
   const index=new URL('index.html',scope).href;
   const media=/\.(?:webp|mp3|m4a|json)$/i;
